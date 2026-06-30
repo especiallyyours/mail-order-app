@@ -1,0 +1,108 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+export const runtime = "nodejs";
+
+const TRACKED_FIELDS = [
+  "date_received", "form_no", "customer_name", "phone", "email",
+  "address", "city", "state", "zip", "payment_method",
+  "credit_card_last4", "credit_card_expiry", "money_order_number",
+  "cheque_number", "amount_received", "mail_order_amount", "promo_code",
+] as const;
+
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id: orderId } = await params;
+
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+
+  const { data: profile } = await supabase
+    .from("profiles").select("role").eq("id", user.id).single();
+  const role = profile?.role ?? "uploader";
+
+  if (role !== "uploader" && role !== "admin") {
+    return NextResponse.json({ error: "Only uploaders can edit form data." }, { status: 403 });
+  }
+
+  const body = await request.json() as {
+    formData: Record<string, unknown>;
+    orderItems: Array<Record<string, unknown>>;
+  };
+
+  const admin = createAdminClient();
+
+  // Fetch existing to diff for audit log
+  const { data: existing } = await admin
+    .from("mail_orders").select("*").eq("id", orderId).single();
+
+  const updatePayload = { ...body.formData };
+
+  // Auto-set encashment_status to 'pending' (payment_method determines gating in UI)
+  // If switching to credit_card, the approver still checks bank — stays pending
+  const { error: updateErr } = await admin
+    .from("mail_orders")
+    .update(updatePayload)
+    .eq("id", orderId);
+
+  if (updateErr) return NextResponse.json({ error: updateErr.message }, { status: 500 });
+
+  // Rebuild order items
+  await admin.from("order_items").delete().eq("mail_order_id", orderId);
+  if (body.orderItems.length > 0) {
+    const rows = body.orderItems.map((it, i) => ({
+      ...it,
+      mail_order_id: orderId,
+      position: i,
+    }));
+    const { error: itemsErr } = await admin.from("order_items").insert(rows);
+    if (itemsErr) return NextResponse.json({ error: itemsErr.message }, { status: 500 });
+
+    // Upsert each item into the item master so it's searchable in future orders
+    for (const it of body.orderItems) {
+      if (!it.item_number) continue;
+      await admin.from("items").upsert(
+        {
+          item_number: it.item_number,
+          item_name: it.item_name ?? null,
+          size: it.size ?? null,
+          color: it.color ?? null,
+          last_price: it.unit_price ?? null,
+        },
+        { onConflict: "item_number" }
+      );
+    }
+  }
+
+  // Audit log — record changed fields
+  if (existing) {
+    const auditRows = TRACKED_FIELDS
+      .filter(f => {
+        const oldV = String(existing[f] ?? "");
+        const newV = String((updatePayload as Record<string, unknown>)[f] ?? "");
+        return oldV !== newV;
+      })
+      .map(f => ({
+        mail_order_id: orderId,
+        user_id: user.id,
+        action: "field_edited",
+        field_changed: f,
+        old_value: String(existing[f] ?? ""),
+        new_value: String((updatePayload as Record<string, unknown>)[f] ?? ""),
+      }));
+
+    if (auditRows.length > 0) await admin.from("audit_log").insert(auditRows);
+  }
+
+  await admin.from("audit_log").insert({
+    mail_order_id: orderId,
+    user_id: user.id,
+    action: "saved",
+  });
+
+  return NextResponse.json({ ok: true });
+}

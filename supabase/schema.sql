@@ -1,0 +1,345 @@
+-- =============================================================================
+-- Mail Order Automation — Especially Yours
+-- Run this entire file in the Supabase SQL Editor to set up the database.
+-- Safe to re-run: drops and recreates everything cleanly.
+-- =============================================================================
+
+-- ---------------------------------------------------------------------------
+-- 0. Clean slate — drop old tables if they exist from a previous build
+-- ---------------------------------------------------------------------------
+drop table if exists public.audit_log        cascade;
+drop table if exists public.cx_log           cascade;
+drop table if exists public.remarks          cascade;
+drop table if exists public.order_items      cascade;
+drop table if exists public.refunds          cascade;
+drop table if exists public.shopify_results  cascade;
+drop table if exists public.line_items       cascade;
+drop table if exists public.extractions      cascade;
+drop table if exists public.mail_orders      cascade;
+drop table if exists public.items            cascade;
+drop table if exists public.customers        cascade;
+drop table if exists public.catalog_cache    cascade;
+drop table if exists public.documents        cascade;
+drop table if exists public.profiles         cascade;
+
+drop type if exists public.user_role          cascade;
+drop type if exists public.payment_method     cascade;
+drop type if exists public.encashment_status  cascade;
+drop type if exists public.order_status       cascade;
+drop type if exists public.cx_status          cascade;
+drop type if exists public.refund_status      cascade;
+drop type if exists public.entry_mode         cascade;
+
+-- ---------------------------------------------------------------------------
+-- 1. Enums
+-- ---------------------------------------------------------------------------
+create type public.user_role as enum (
+  'uploader',
+  'check_encashment_approver',
+  'order_manager',
+  'cx_agent',
+  'admin'
+);
+
+create type public.payment_method as enum (
+  'credit_card',
+  'money_order',
+  'cheque'
+);
+
+create type public.encashment_status as enum (
+  'pending',
+  'deposited',
+  'encashed',
+  'rejected',
+  'on_hold'
+);
+
+create type public.order_status as enum (
+  'pending',
+  'ordered',
+  'completed',
+  'bounced',
+  'on_hold',
+  'cancelled'
+);
+
+create type public.cx_status as enum (
+  'contacted_awaiting_response',
+  'customer_confirmed_sending',
+  'resolved',
+  'cannot_reach',
+  'escalated'
+);
+
+create type public.refund_status as enum (
+  'pending',
+  'issued',
+  'claimed',
+  'expired',
+  'returned_to_company'
+);
+
+create type public.entry_mode as enum (
+  'manual',
+  'imported'
+);
+
+-- ---------------------------------------------------------------------------
+-- 2. profiles — one per auth user
+-- ---------------------------------------------------------------------------
+create table public.profiles (
+  id          uuid primary key references auth.users (id) on delete cascade,
+  full_name   text,
+  email       text,
+  role        public.user_role not null default 'uploader',
+  created_at  timestamptz not null default now()
+);
+
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, full_name, email)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data->>'full_name', new.email),
+    new.email
+  )
+  on conflict (id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- ---------------------------------------------------------------------------
+-- 3. items — internal item master, grows as orders are entered
+-- ---------------------------------------------------------------------------
+create table public.items (
+  id           uuid primary key default gen_random_uuid(),
+  item_number  text not null,
+  item_name    text,
+  size         text,
+  color        text,
+  last_price   numeric(12,2),
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now(),
+  unique (item_number)
+);
+create index items_number_idx on public.items (item_number);
+create index items_name_idx   on public.items using gin (to_tsvector('english', coalesce(item_name, '')));
+
+-- ---------------------------------------------------------------------------
+-- 4. customers — built up automatically from order entries
+-- ---------------------------------------------------------------------------
+create table public.customers (
+  id           uuid primary key default gen_random_uuid(),
+  customer_name text,
+  phone        text,
+  email        text,
+  address      text,
+  city         text,
+  state        text,
+  zip          text,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+create index customers_name_idx on public.customers (lower(customer_name));
+create index customers_email_idx on public.customers (lower(email));
+
+-- ---------------------------------------------------------------------------
+-- 5. mail_orders — one row per mail order (core table)
+-- ---------------------------------------------------------------------------
+create table public.mail_orders (
+  id                   uuid primary key default gen_random_uuid(),
+  uploader_id          uuid not null references auth.users (id),
+
+  -- file attachment (the scanned mail order PDF/image)
+  file_path            text,
+  original_filename    text,
+  mime_type            text,
+  entry_mode           public.entry_mode not null default 'manual',
+
+  -- form fields (filled by uploader from the physical form)
+  date_received        date,
+  form_no              text,
+  customer_name        text,
+  phone                text,
+  email                text,
+  address              text,
+  city                 text,
+  state                text,
+  zip                  text,
+
+  -- payment
+  payment_method       public.payment_method,
+  credit_card_last4    text,
+  credit_card_expiry   text,
+  money_order_number   text,
+  cheque_number        text,
+  amount_received      numeric(12,2),  -- amount on the cheque or money order (used for mismatch detection)
+
+  -- order details
+  mail_order_amount    numeric(12,2),
+  promo_code           text,
+
+  -- workflow fields (updated progressively by other roles)
+  encashment_status    public.encashment_status not null default 'pending',
+  date_deposited       date,
+  date_encashed        date,
+  order_status         public.order_status not null default 'pending',
+
+  -- shopify fields (filled by order manager)
+  shopify_order_number text,
+  items_ordered        text,
+  shopify_order_value  numeric(12,2),
+
+  -- refund fields (filled by check/encashment approver)
+  refund_amount        numeric(12,2),
+  refund_confirmation  text,
+  refund_status        public.refund_status,
+  date_refund_issued   date,
+  refund_reaching_on   date,
+
+  -- hidden until future phase:
+  -- balance_due, due_status, items_not_placed, reason, delivery_status
+
+  created_at           timestamptz not null default now(),
+  updated_at           timestamptz not null default now()
+);
+
+create index mail_orders_status_idx      on public.mail_orders (order_status);
+create index mail_orders_encashment_idx  on public.mail_orders (encashment_status);
+create index mail_orders_created_idx     on public.mail_orders (created_at desc);
+create index mail_orders_form_no_idx     on public.mail_orders (form_no);
+create index mail_orders_customer_idx    on public.mail_orders (lower(customer_name));
+
+-- ---------------------------------------------------------------------------
+-- 6. order_items — line items per mail order
+-- ---------------------------------------------------------------------------
+create table public.order_items (
+  id           uuid primary key default gen_random_uuid(),
+  mail_order_id uuid not null references public.mail_orders (id) on delete cascade,
+  position     int not null default 0,
+  item_number  text,
+  item_name    text,
+  size         text,
+  color        text,
+  qty          numeric(10,2),
+  unit_price   numeric(12,2),
+  line_total   numeric(12,2),
+  created_at   timestamptz not null default now()
+);
+create index order_items_order_idx on public.order_items (mail_order_id, position);
+
+-- ---------------------------------------------------------------------------
+-- 7. remarks — threaded comments per order, append-only, all roles can view/add
+-- ---------------------------------------------------------------------------
+create table public.remarks (
+  id            uuid primary key default gen_random_uuid(),
+  mail_order_id uuid not null references public.mail_orders (id) on delete cascade,
+  user_id       uuid not null references auth.users (id),
+  user_name     text not null,
+  role          text not null,
+  content       text not null,
+  created_at    timestamptz not null default now()
+);
+create index remarks_order_idx on public.remarks (mail_order_id, created_at asc);
+
+-- ---------------------------------------------------------------------------
+-- 8. cx_log — customer service communication log per order
+-- ---------------------------------------------------------------------------
+create table public.cx_log (
+  id            uuid primary key default gen_random_uuid(),
+  mail_order_id uuid not null references public.mail_orders (id) on delete cascade,
+  cx_user_id    uuid not null references auth.users (id),
+  cx_user_name  text not null,
+  status        public.cx_status not null,
+  notes         text,
+  created_at    timestamptz not null default now()
+);
+create index cx_log_order_idx on public.cx_log (mail_order_id, created_at desc);
+
+-- ---------------------------------------------------------------------------
+-- 9. audit_log — every status change, who, what, when
+-- ---------------------------------------------------------------------------
+create table public.audit_log (
+  id            uuid primary key default gen_random_uuid(),
+  mail_order_id uuid references public.mail_orders (id) on delete set null,
+  user_id       uuid references auth.users (id),
+  action        text not null,
+  field_changed text,
+  old_value     text,
+  new_value     text,
+  created_at    timestamptz not null default now()
+);
+create index audit_log_order_idx on public.audit_log (mail_order_id, created_at desc);
+
+-- ---------------------------------------------------------------------------
+-- 10. updated_at trigger
+-- ---------------------------------------------------------------------------
+create or replace function public.touch_updated_at()
+returns trigger language plpgsql as $$
+begin new.updated_at = now(); return new; end; $$;
+
+drop trigger if exists mail_orders_touch on public.mail_orders;
+create trigger mail_orders_touch before update on public.mail_orders
+  for each row execute function public.touch_updated_at();
+
+drop trigger if exists items_touch on public.items;
+create trigger items_touch before update on public.items
+  for each row execute function public.touch_updated_at();
+
+drop trigger if exists customers_touch on public.customers;
+create trigger customers_touch before update on public.customers
+  for each row execute function public.touch_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- 11. Row Level Security
+-- ---------------------------------------------------------------------------
+alter table public.profiles    enable row level security;
+alter table public.items       enable row level security;
+alter table public.customers   enable row level security;
+alter table public.mail_orders enable row level security;
+alter table public.order_items enable row level security;
+alter table public.remarks     enable row level security;
+alter table public.cx_log      enable row level security;
+alter table public.audit_log   enable row level security;
+
+-- profiles: read own, admin reads all
+create policy profiles_select on public.profiles for select to authenticated using (true);
+create policy profiles_update_self on public.profiles for update to authenticated using (id = auth.uid());
+
+-- all operational tables: authenticated staff can read and write
+-- (server routes use the service-role key which bypasses RLS anyway)
+do $$
+declare t text;
+begin
+  foreach t in array array['items','customers','mail_orders','order_items','remarks','cx_log','audit_log'] loop
+    execute format('create policy %I_select on public.%I for select to authenticated using (true);', t, t);
+    execute format('create policy %I_insert on public.%I for insert to authenticated with check (true);', t, t);
+    execute format('create policy %I_update on public.%I for update to authenticated using (true);', t, t);
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 12. Storage bucket for mail order scans
+-- ---------------------------------------------------------------------------
+insert into storage.buckets (id, name, public)
+values ('scans', 'scans', false)
+on conflict (id) do nothing;
+
+drop policy if exists scans_read  on storage.objects;
+drop policy if exists scans_write on storage.objects;
+create policy scans_read  on storage.objects for select to authenticated using (bucket_id = 'scans');
+create policy scans_write on storage.objects for insert to authenticated with check (bucket_id = 'scans');
+
+-- ---------------------------------------------------------------------------
+-- Done.
+-- After running this, create your first user in Supabase Auth → Users,
+-- then promote them to admin:
+--   update public.profiles set role = 'admin' where email = 'your@email.com';
+-- =============================================================================

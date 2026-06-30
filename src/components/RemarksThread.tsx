@@ -1,0 +1,81 @@
+"use client";
+
+import { useState, useEffect, useRef } from "react";
+import type { RemarkRow } from "@/lib/types";
+import { ROLE_LABELS } from "@/lib/format";
+import type { UserRole } from "@/lib/types";
+
+export function RemarksThread({ orderId }: { orderId: string }) {
+  const [remarks, setRemarks] = useState<RemarkRow[]>([]);
+  const [content, setContent] = useState("");
+  const [saving, setSaving] = useState(false);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  async function load() {
+    const res = await fetch(`/api/orders/${orderId}/remarks`);
+    if (res.ok) {
+      const data = await res.json();
+      setRemarks(data.remarks);
+    }
+  }
+
+  useEffect(() => { load(); }, [orderId]);
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [remarks]);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!content.trim()) return;
+    setSaving(true);
+    const res = await fetch(`/api/orders/${orderId}/remarks`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content }),
+    });
+    if (res.ok) {
+      setContent("");
+      await load();
+    }
+    setSaving(false);
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
+        {remarks.length === 0 ? (
+          <p className="text-sm text-ink-faint">No remarks yet.</p>
+        ) : (
+          remarks.map((r) => (
+            <div key={r.id} className="rounded-lg bg-paper border border-line px-3 py-2.5">
+              <div className="flex items-center gap-2 mb-1">
+                <span className="font-medium text-sm">{r.user_name}</span>
+                <span className="eyebrow">{ROLE_LABELS[r.role as UserRole] ?? r.role}</span>
+                <span className="ml-auto text-xs text-ink-faint font-mono">
+                  {new Date(r.created_at).toLocaleString()}
+                </span>
+              </div>
+              <p className="text-sm text-ink-soft leading-relaxed">{r.content}</p>
+            </div>
+          ))
+        )}
+        <div ref={bottomRef} />
+      </div>
+
+      <form onSubmit={submit} className="flex gap-2">
+        <input
+          value={content}
+          onChange={(e) => setContent(e.target.value)}
+          placeholder="Add a remark…"
+          className="flex-1 rounded-md border border-line-strong bg-surface px-3 py-2 text-sm outline-none focus:border-teal transition-colors"
+          disabled={saving}
+        />
+        <button
+          type="submit"
+          disabled={saving || !content.trim()}
+          className="rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-50 transition-colors"
+        >
+          {saving ? "…" : "Add"}
+        </button>
+      </form>
+    </div>
+  );
+}

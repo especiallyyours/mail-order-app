@@ -1,0 +1,122 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import type { EncashmentStatus, OrderStatus } from "@/lib/types";
+
+export const runtime = "nodejs";
+
+const CLEARED_ENCASHMENT: EncashmentStatus[] = ["deposited", "encashed"];
+
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id: orderId } = await params;
+
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+
+  const { data: profile } = await supabase
+    .from("profiles").select("role").eq("id", user.id).single();
+  const role = profile?.role ?? "uploader";
+
+  const body = await request.json() as {
+    type: "encashment" | "order" | "shopify" | "refund";
+    payload: Record<string, unknown>;
+  };
+
+  const admin = createAdminClient();
+  const { data: order } = await admin
+    .from("mail_orders").select("*").eq("id", orderId).single();
+  if (!order) return NextResponse.json({ error: "Order not found." }, { status: 404 });
+
+  let updateData: Record<string, unknown> = {};
+  let auditAction = "";
+
+  // --- Encashment status update (check_encashment_approver + admin) ---
+  if (body.type === "encashment") {
+    if (role !== "check_encashment_approver" && role !== "admin") {
+      return NextResponse.json({ error: "Not authorised to update encashment status." }, { status: 403 });
+    }
+    const newStatus = body.payload.encashment_status as EncashmentStatus;
+    updateData = {
+      encashment_status: newStatus,
+      date_deposited: body.payload.date_deposited ?? order.date_deposited,
+      date_encashed: body.payload.date_encashed ?? order.date_encashed,
+    };
+    auditAction = `encashment_${newStatus}`;
+  }
+
+  // --- Order status update (order_manager + admin) ---
+  if (body.type === "order") {
+    if (role !== "order_manager" && role !== "admin") {
+      return NextResponse.json({ error: "Not authorised to update order status." }, { status: 403 });
+    }
+    const newOrderStatus = body.payload.order_status as OrderStatus;
+    // Gate: cannot move to 'ordered' or 'completed' unless encashment is cleared
+    if (
+      (newOrderStatus === "ordered" || newOrderStatus === "completed") &&
+      !CLEARED_ENCASHMENT.includes(order.encashment_status as EncashmentStatus)
+    ) {
+      return NextResponse.json(
+        { error: "Cannot advance order status until payment is deposited or encashed." },
+        { status: 422 }
+      );
+    }
+    updateData = { order_status: newOrderStatus };
+    auditAction = `order_${newOrderStatus}`;
+  }
+
+  // --- Shopify fields update (order_manager + admin) ---
+  if (body.type === "shopify") {
+    if (role !== "order_manager" && role !== "admin") {
+      return NextResponse.json({ error: "Not authorised to update Shopify fields." }, { status: 403 });
+    }
+    // Same gate as the 'order' type: cannot mark ordered until payment is deposited or encashed.
+    if (!CLEARED_ENCASHMENT.includes(order.encashment_status as EncashmentStatus)) {
+      return NextResponse.json(
+        { error: "Cannot record a Shopify order until payment is deposited or encashed." },
+        { status: 422 }
+      );
+    }
+    updateData = {
+      shopify_order_number: body.payload.shopify_order_number ?? null,
+      items_ordered: body.payload.items_ordered ?? null,
+      shopify_order_value: body.payload.shopify_order_value ?? null,
+      order_status: "ordered",
+    };
+    auditAction = "shopify_updated";
+  }
+
+  // --- Refund update (check_encashment_approver + admin) ---
+  if (body.type === "refund") {
+    if (role !== "check_encashment_approver" && role !== "admin") {
+      return NextResponse.json({ error: "Not authorised to update refund details." }, { status: 403 });
+    }
+    updateData = {
+      refund_amount: body.payload.refund_amount ?? null,
+      refund_confirmation: body.payload.refund_confirmation ?? null,
+      refund_status: body.payload.refund_status ?? null,
+      date_refund_issued: body.payload.date_refund_issued ?? null,
+      refund_reaching_on: body.payload.refund_reaching_on ?? null,
+    };
+    auditAction = "refund_updated";
+  }
+
+  const { error } = await admin.from("mail_orders").update(updateData).eq("id", orderId);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  await admin.from("audit_log").insert({
+    mail_order_id: orderId,
+    user_id: user.id,
+    action: auditAction,
+    old_value: JSON.stringify({
+      encashment_status: order.encashment_status,
+      order_status: order.order_status,
+    }),
+    new_value: JSON.stringify(updateData),
+  });
+
+  return NextResponse.json({ ok: true });
+}

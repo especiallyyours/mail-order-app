@@ -1,0 +1,51 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import type { CxStatus } from "@/lib/types";
+
+export const runtime = "nodejs";
+
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id: orderId } = await params;
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+
+  const { data: profile } = await supabase
+    .from("profiles").select("full_name, role").eq("id", user.id).single();
+
+  if (profile?.role !== "cx_agent" && profile?.role !== "admin") {
+    return NextResponse.json({ error: "Not authorised." }, { status: 403 });
+  }
+
+  const body = await request.json() as { status: CxStatus; notes?: string };
+  const admin = createAdminClient();
+
+  // Log the communication
+  await admin.from("cx_log").insert({
+    mail_order_id: orderId,
+    cx_user_id: user.id,
+    cx_user_name: profile?.full_name ?? user.email ?? "CX Agent",
+    status: body.status,
+    notes: body.notes ?? null,
+  });
+
+  // If resolved, set encashment back to pending so it returns to the approver queue
+  if (body.status === "resolved" || body.status === "customer_confirmed_sending") {
+    await admin.from("mail_orders")
+      .update({ encashment_status: "pending" })
+      .eq("id", orderId);
+  }
+
+  await admin.from("audit_log").insert({
+    mail_order_id: orderId,
+    user_id: user.id,
+    action: `cx_${body.status}`,
+    new_value: body.notes ?? "",
+  });
+
+  return NextResponse.json({ ok: true });
+}

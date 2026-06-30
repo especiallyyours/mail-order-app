@@ -1,0 +1,134 @@
+@import "tailwindcss";
+
+/*
+  Mail Order Automation — "ink & ledger" theme
+  A precise, trust-forward identity for an internal accounts tool that digitizes
+  paper order forms and checks. Teal ink, warm paper, monospace tabular figures
+  for financial data, marigold reserved strictly for the "needs review" state.
+*/
+
+:root {
+  /* Brand identity taken from the Especially Yours wordmark: elegant black on
+     warm ivory. The "brand" color (historically named --teal in classes) is now
+     a refined near-black so existing utility classes re-theme automatically. */
+  --paper: #f6f3ee;        /* app background — warm ivory */
+  --surface: #fffdf9;      /* cards / panels */
+  --ink: #17120d;          /* primary text — warm near-black */
+  --ink-soft: #5f574d;     /* secondary text */
+  --ink-faint: #9c948a;    /* tertiary / placeholders */
+  --line: #e8e1d5;         /* hairline borders */
+  --line-strong: #d6cdbd;
+
+  --teal: #1a1510;         /* primary brand / actions (the logo black) */
+  --teal-hover: #000000;
+  --teal-tint: #efe9df;    /* subtle warm tint background */
+
+  --marigold: #9a6308;     /* low-confidence / needs review */
+  --marigold-tint: #f6ecd7;
+  --postal: #9c2f1c;       /* error / mismatch */
+  --postal-tint: #f6e6e1;
+  --verified: #2c6248;     /* confirmed / created */
+  --verified-tint: #e6efe9;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-faint: var(--ink-faint);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-teal: var(--teal);
+  --color-teal-hover: var(--teal-hover);
+  --color-teal-tint: var(--teal-tint);
+  --color-marigold: var(--marigold);
+  --color-marigold-tint: var(--marigold-tint);
+  --color-postal: var(--postal);
+  --color-postal-tint: var(--postal-tint);
+  --color-verified: var(--verified);
+  --color-verified-tint: var(--verified-tint);
+
+  --font-display: var(--font-space-grotesk);
+  --font-sans: var(--font-plex-sans);
+  --font-mono: var(--font-plex-mono);
+  --font-logo: var(--font-cinzel);
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+/* tabular figures everywhere monospace data appears — ledger alignment */
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+/* an eyebrow label: small, tracked, uppercase — used for field/section labels */
+.eyebrow {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.6875rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+/* the "stamp" — a small rotated badge marking a flagged field */
+.stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-family: var(--font-mono), monospace;
+  font-size: 0.625rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  transform: rotate(-2deg);
+}
+
+::selection {
+  background: var(--teal);
+  color: #fff;
+}
+
+/* focus ring — visible, on-brand */
+*:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+/* soft elevation for cards/panels */
+.shadow-card {
+  box-shadow: 0 1px 2px rgba(22, 33, 29, 0.04), 0 8px 24px -12px rgba(22, 33, 29, 0.12);
+}
+.shadow-lift {
+  box-shadow: 0 1px 2px rgba(22, 33, 29, 0.05), 0 18px 40px -18px rgba(22, 33, 29, 0.22);
+}
+
+/* entrance motion */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-rise { animation: rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.delay-1 { animation-delay: 0.06s; }
+.delay-2 { animation-delay: 0.12s; }
+.delay-3 { animation-delay: 0.18s; }
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

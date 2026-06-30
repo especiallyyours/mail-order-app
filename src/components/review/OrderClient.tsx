@@ -1,0 +1,631 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { ScanViewer } from "./ScanViewer";
+import { RemarksThread } from "@/components/RemarksThread";
+import { ItemSearchInput } from "@/components/ItemSearchInput";
+import { EncashmentBadge, OrderBadge, RefundBadge } from "@/components/StatusBadge";
+import { money, fmtDate, daysUntil } from "@/lib/format";
+import type {
+  UserRole, MailOrderRow, OrderItemRow, PaymentMethod,
+  EncashmentStatus, OrderStatus, RefundStatus, CxStatus, ItemRow,
+} from "@/lib/types";
+
+// ─── helpers ───────────────────────────────────────────────────────────────
+
+function parseNum(s: string | null | undefined): number | null {
+  if (!s) return null;
+  const n = Number(String(s).replace(/[$,]/g, "").trim());
+  return Number.isFinite(n) ? n : null;
+}
+
+function Field({
+  label, value, onChange, mono, disabled, type = "text", span2, placeholder,
+}: {
+  label: string; value: string; onChange?: (v: string) => void;
+  mono?: boolean; disabled?: boolean; type?: string; span2?: boolean; placeholder?: string;
+}) {
+  return (
+    <label className={`block ${span2 ? "col-span-2" : ""}`}>
+      <span className="eyebrow block mb-1">{label}</span>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange?.(e.target.value)}
+        disabled={disabled}
+        placeholder={placeholder}
+        className={`w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${mono ? "font-mono" : ""}`}
+      />
+    </label>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-xl border border-line bg-surface p-4">
+      <h2 className="font-[family-name:var(--font-display)] font-semibold mb-4">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+// ─── main component ─────────────────────────────────────────────────────────
+
+export function OrderClient({
+  order: initialOrder,
+  orderItems: initialItems,
+  scanUrl,
+  role,
+}: {
+  order: MailOrderRow;
+  orderItems: OrderItemRow[];
+  scanUrl: string | null;
+  role: UserRole;
+  userId: string;
+}) {
+  const router = useRouter();
+  const [order, setOrder] = useState<MailOrderRow>(initialOrder);
+  const [items, setItems] = useState<OrderItemRow[]>(initialItems);
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const isUploader      = role === "uploader" || role === "admin";
+  const isApprover      = role === "check_encashment_approver" || role === "admin";
+  const isOrderManager  = role === "order_manager" || role === "admin";
+  const isCx            = role === "cx_agent" || role === "admin";
+
+  function setF<K extends keyof MailOrderRow>(k: K, v: MailOrderRow[K]) {
+    setOrder(o => ({ ...o, [k]: v }));
+  }
+
+  // ── mismatch logic ──────────────────────────────────────────────────────
+  const paymentAmount =
+    order.payment_method === "cheque" || order.payment_method === "money_order"
+      ? order.amount_received
+      : null;
+  const orderAmt = order.mail_order_amount;
+  const mismatch =
+    paymentAmount != null && orderAmt != null && Math.abs(paymentAmount - orderAmt) > 0.005
+      ? paymentAmount > orderAmt ? "overpayment" : "underpayment"
+      : null;
+  const mismatchDiff = mismatch ? Math.abs((paymentAmount ?? 0) - (orderAmt ?? 0)) : 0;
+
+  // ── save form data (uploader) ────────────────────────────────────────────
+  async function saveFormData() {
+    setSaving(true); setErr(null); setToast(null);
+    const formData = {
+      date_received: order.date_received,
+      form_no: order.form_no,
+      customer_name: order.customer_name,
+      phone: order.phone,
+      email: order.email,
+      address: order.address,
+      city: order.city,
+      state: order.state,
+      zip: order.zip,
+      payment_method: order.payment_method,
+      credit_card_last4: order.credit_card_last4,
+      credit_card_expiry: order.credit_card_expiry,
+      money_order_number: order.money_order_number,
+      cheque_number: order.cheque_number,
+      amount_received: order.amount_received,
+      mail_order_amount: order.mail_order_amount,
+      promo_code: order.promo_code,
+    };
+    const res = await fetch(`/api/orders/${order.id}/save`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ formData, orderItems: items }),
+    });
+    const data = await res.json();
+    setSaving(false);
+    if (!res.ok) { setErr(data.error); return; }
+    setToast("Saved."); router.refresh();
+  }
+
+  // ── status update helper ────────────────────────────────────────────────
+  async function postStatus(type: string, payload: Record<string, unknown>) {
+    setSaving(true); setErr(null); setToast(null);
+    const res = await fetch(`/api/orders/${order.id}/status`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type, payload }),
+    });
+    const data = await res.json();
+    setSaving(false);
+    if (!res.ok) { setErr(data.error); return; }
+    setToast("Updated."); router.refresh();
+  }
+
+  // ── items helpers ────────────────────────────────────────────────────────
+  function addItem() {
+    setItems(prev => [...prev, {
+      id: crypto.randomUUID(), mail_order_id: order.id, position: prev.length,
+      item_number: null, item_name: null, size: null, color: null,
+      qty: null, unit_price: null, line_total: null,
+    }]);
+  }
+  function removeItem(i: number) {
+    setItems(prev => prev.filter((_, idx) => idx !== i));
+  }
+  function setItem<K extends keyof OrderItemRow>(i: number, k: K, v: OrderItemRow[K]) {
+    setItems(prev => prev.map((it, idx) => idx === i ? { ...it, [k]: v } : it));
+  }
+  function onItemSelect(i: number, item: ItemRow) {
+    setItems(prev => prev.map((it, idx) => idx !== i ? it : {
+      ...it,
+      item_number: item.item_number,
+      item_name: item.item_name,
+      size: item.size,
+      color: item.color,
+      unit_price: item.last_price,
+      line_total: item.last_price != null && it.qty != null ? item.last_price * it.qty : null,
+    }));
+  }
+
+  const encClear = order.encashment_status === "deposited" || order.encashment_status === "encashed";
+  const refundExpiry = daysUntil(order.refund_reaching_on);
+
+  return (
+    <div className="grid lg:grid-cols-2 gap-5 items-start">
+
+      {/* LEFT — scan */}
+      <div className="lg:sticky lg:top-20 rounded-xl border border-line overflow-hidden h-[55vh] lg:h-[calc(100vh-140px)] shadow-card bg-surface">
+        {scanUrl ? (
+          <ScanViewer url={scanUrl} mimeType={order.mime_type ?? "application/pdf"} />
+        ) : (
+          <div className="h-full grid place-items-center text-ink-faint text-sm">
+            <div className="text-center">
+              <div className="text-4xl mb-3">📄</div>
+              <p>No scan attached</p>
+              <p className="text-xs mt-1">(Imported from Excel)</p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* RIGHT — form */}
+      <div className="space-y-4">
+
+        {/* Status row */}
+        <div className="flex items-center gap-3 flex-wrap">
+          <EncashmentBadge status={order.encashment_status as EncashmentStatus} />
+          <OrderBadge status={order.order_status as OrderStatus} />
+          {order.refund_status && <RefundBadge status={order.refund_status as RefundStatus} />}
+        </div>
+
+        {/* Mismatch banner */}
+        {mismatch === "overpayment" && (
+          <div className="rounded-lg border border-marigold/40 bg-marigold-tint px-4 py-3">
+            <p className="text-sm font-medium text-marigold">Overpayment — Refund Due</p>
+            <p className="text-sm text-[#7a4a08] mt-0.5">
+              Payment received ({money(paymentAmount)}) exceeds order total ({money(orderAmt)}).
+              Refund of <strong>{money(mismatchDiff)}</strong> to be issued to customer.
+            </p>
+          </div>
+        )}
+        {mismatch === "underpayment" && (
+          <div className="rounded-lg border border-postal/40 bg-postal-tint px-4 py-3">
+            <p className="text-sm font-medium text-postal">Underpayment — Action Required</p>
+            <p className="text-sm text-[#7a1c0c] mt-0.5">
+              Payment received ({money(paymentAmount)}) is less than order total ({money(orderAmt)}).
+              Customer owes <strong>{money(mismatchDiff)}</strong> before order can proceed.
+            </p>
+          </div>
+        )}
+
+        {/* Refund expiry warning */}
+        {refundExpiry !== null && refundExpiry <= 30 && refundExpiry >= 0 && (
+          <div className="rounded-lg border border-postal/40 bg-postal-tint px-4 py-3">
+            <p className="text-sm font-medium text-postal">
+              Refund cheque expires in {refundExpiry} day{refundExpiry !== 1 ? "s" : ""}
+            </p>
+          </div>
+        )}
+
+        {/* ── SECTION A: Form Data (Uploader) ─────────────────────────── */}
+        <Section title="Order Details">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Date Received" type="date" value={order.date_received ?? ""} onChange={v => setF("date_received", v || null)} disabled={!isUploader} />
+            <Field label="Form No" value={order.form_no ?? ""} onChange={v => setF("form_no", v || null)} mono disabled={!isUploader} />
+          </div>
+        </Section>
+
+        <Section title="Customer">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Name" value={order.customer_name ?? ""} onChange={v => setF("customer_name", v || null)} span2 disabled={!isUploader} />
+            <Field label="Phone" value={order.phone ?? ""} onChange={v => setF("phone", v || null)} mono disabled={!isUploader} />
+            <Field label="Email" value={order.email ?? ""} onChange={v => setF("email", v || null)} span2 disabled={!isUploader} />
+            <Field label="Address" value={order.address ?? ""} onChange={v => setF("address", v || null)} span2 disabled={!isUploader} />
+            <Field label="City" value={order.city ?? ""} onChange={v => setF("city", v || null)} disabled={!isUploader} />
+            <Field label="State" value={order.state ?? ""} onChange={v => setF("state", v || null)} disabled={!isUploader} />
+            <Field label="Zip" value={order.zip ?? ""} onChange={v => setF("zip", v || null)} mono disabled={!isUploader} />
+          </div>
+        </Section>
+
+        <Section title="Payment">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="col-span-2">
+              <span className="eyebrow block mb-1">Payment Method</span>
+              <div className="flex gap-2">
+                {(["credit_card", "money_order", "cheque"] as PaymentMethod[]).map(pm => (
+                  <button
+                    key={pm}
+                    type="button"
+                    disabled={!isUploader}
+                    onClick={() => setF("payment_method", pm)}
+                    className={`px-3 py-1.5 text-sm rounded-md border transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
+                      order.payment_method === pm
+                        ? "bg-teal text-white border-teal"
+                        : "border-line-strong hover:bg-paper"
+                    }`}
+                  >
+                    {pm === "credit_card" ? "Credit Card" : pm === "money_order" ? "Money Order" : "Cheque"}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {order.payment_method === "credit_card" && (
+              <>
+                <Field label="Card Last 4" value={order.credit_card_last4 ?? ""} onChange={v => setF("credit_card_last4", v || null)} mono disabled={!isUploader} />
+                <Field label="Expiry" value={order.credit_card_expiry ?? ""} onChange={v => setF("credit_card_expiry", v || null)} mono disabled={!isUploader} placeholder="MM/YY" />
+              </>
+            )}
+            {order.payment_method === "money_order" && (
+              <>
+                <Field label="Money Order #" value={order.money_order_number ?? ""} onChange={v => setF("money_order_number", v || null)} mono disabled={!isUploader} />
+                <Field label="Amount Received" value={order.amount_received != null ? String(order.amount_received) : ""} onChange={v => setF("amount_received", parseNum(v))} mono disabled={!isUploader} />
+              </>
+            )}
+            {order.payment_method === "cheque" && (
+              <>
+                <Field label="Cheque #" value={order.cheque_number ?? ""} onChange={v => setF("cheque_number", v || null)} mono disabled={!isUploader} />
+                <Field label="Amount Received" value={order.amount_received != null ? String(order.amount_received) : ""} onChange={v => setF("amount_received", parseNum(v))} mono disabled={!isUploader} />
+              </>
+            )}
+
+            <Field label="Mail Order Amount" value={order.mail_order_amount != null ? String(order.mail_order_amount) : ""} onChange={v => setF("mail_order_amount", parseNum(v))} mono disabled={!isUploader} />
+            <Field label="Promo Code" value={order.promo_code ?? ""} onChange={v => setF("promo_code", v || null)} mono disabled={!isUploader} />
+          </div>
+        </Section>
+
+        {/* Items */}
+        <Section title="Items Requested">
+          <div className="space-y-3">
+            {items.map((it, i) => (
+              <div key={it.id} className="rounded-lg border border-line p-3 bg-paper/60">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="eyebrow">Item {i + 1}</span>
+                  {isUploader && (
+                    <button onClick={() => removeItem(i)} className="text-xs text-postal hover:underline">Remove</button>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="col-span-2">
+                    <span className="eyebrow block mb-1">Item Number / Name</span>
+                    <ItemSearchInput
+                      value={it.item_number ?? ""}
+                      onChange={v => setItem(i, "item_number", v || null)}
+                      onSelect={item => onItemSelect(i, item)}
+                    />
+                  </div>
+                  <Field label="Name" value={it.item_name ?? ""} onChange={v => setItem(i, "item_name", v || null)} disabled={!isUploader} />
+                  <Field label="Size" value={it.size ?? ""} onChange={v => setItem(i, "size", v || null)} disabled={!isUploader} />
+                  <Field label="Color" value={it.color ?? ""} onChange={v => setItem(i, "color", v || null)} disabled={!isUploader} />
+                  <Field label="Qty" value={it.qty != null ? String(it.qty) : ""} onChange={v => { const q = parseNum(v); setItem(i, "qty", q); if (q != null && it.unit_price != null) setItem(i, "line_total", q * it.unit_price); }} mono disabled={!isUploader} />
+                  <Field label="Unit Price" value={it.unit_price != null ? String(it.unit_price) : ""} onChange={v => { const p = parseNum(v); setItem(i, "unit_price", p); if (p != null && it.qty != null) setItem(i, "line_total", p * it.qty); }} mono disabled={!isUploader} />
+                  <Field label="Line Total" value={it.line_total != null ? String(it.line_total) : ""} onChange={v => setItem(i, "line_total", parseNum(v))} mono disabled={!isUploader} />
+                </div>
+              </div>
+            ))}
+            {isUploader && (
+              <button onClick={addItem} className="text-sm text-teal hover:underline">+ Add item</button>
+            )}
+          </div>
+        </Section>
+
+        {/* Save button — uploader only */}
+        {isUploader && (
+          <div className="flex items-center gap-3">
+            <button
+              onClick={saveFormData}
+              disabled={saving}
+              className="rounded-md bg-teal text-white px-5 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
+            >
+              {saving ? "Saving…" : "Save"}
+            </button>
+            {toast && <span className="text-sm text-verified">{toast}</span>}
+            {err && <span className="text-sm text-postal">{err}</span>}
+          </div>
+        )}
+
+        {/* ── SECTION B: Workflow (role-gated) ─────────────────────────── */}
+
+        {/* Check/Encashment Approver panel */}
+        {isApprover && (
+          <EncashmentPanel
+            order={order}
+            onUpdate={(payload) => postStatus("encashment", payload)}
+            saving={saving}
+          />
+        )}
+
+        {/* Refund panel (approver) */}
+        {isApprover && (
+          <RefundPanel
+            order={order}
+            mismatch={mismatch}
+            mismatchDiff={mismatchDiff}
+            onUpdate={(payload) => postStatus("refund", payload)}
+            saving={saving}
+          />
+        )}
+
+        {/* Order Manager panel */}
+        {isOrderManager && encClear && (
+          <ShopifyPanel
+            order={order}
+            onUpdate={(payload) => postStatus("shopify", payload)}
+            saving={saving}
+          />
+        )}
+        {isOrderManager && !encClear && (
+          <div className="rounded-xl border border-line bg-surface p-4">
+            <h2 className="font-[family-name:var(--font-display)] font-semibold mb-2">Shopify Order</h2>
+            <p className="text-sm text-ink-soft">
+              Awaiting payment confirmation. Once the encashment status is cleared, you can create and record the Shopify order here.
+            </p>
+          </div>
+        )}
+
+        {/* CX panel */}
+        {isCx && (
+          <CxPanel orderId={order.id} saving={saving} setSaving={setSaving} setToast={setToast} setErr={setErr} />
+        )}
+
+        {/* Remarks — visible to all */}
+        <Section title="Remarks">
+          <RemarksThread orderId={order.id} />
+        </Section>
+
+      </div>
+    </div>
+  );
+}
+
+// ─── sub-panels ─────────────────────────────────────────────────────────────
+
+function EncashmentPanel({
+  order, onUpdate, saving,
+}: {
+  order: MailOrderRow;
+  onUpdate: (p: Record<string, unknown>) => void;
+  saving: boolean;
+}) {
+  const [status, setStatus] = useState<EncashmentStatus>(order.encashment_status as EncashmentStatus);
+  const [deposited, setDeposited] = useState(order.date_deposited ?? "");
+  const [encashed, setEncashed] = useState(order.date_encashed ?? "");
+
+  const opts: { value: EncashmentStatus; label: string }[] = [
+    { value: "pending",   label: "Pending" },
+    { value: "deposited", label: "Deposited" },
+    { value: "encashed",  label: "Encashed" },
+    { value: "on_hold",   label: "On Hold" },
+    { value: "rejected",  label: "Rejected / Bounced" },
+  ];
+
+  return (
+    <Section title="Encashment Status">
+      <div className="grid grid-cols-2 gap-3">
+        <div className="col-span-2">
+          <span className="eyebrow block mb-1">Status</span>
+          <select
+            value={status}
+            onChange={e => setStatus(e.target.value as EncashmentStatus)}
+            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal"
+          >
+            {opts.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </div>
+        <label className="block">
+          <span className="eyebrow block mb-1">Date Deposited</span>
+          <input type="date" value={deposited} onChange={e => setDeposited(e.target.value)}
+            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal" />
+        </label>
+        <label className="block">
+          <span className="eyebrow block mb-1">Date Encashed</span>
+          <input type="date" value={encashed} onChange={e => setEncashed(e.target.value)}
+            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal" />
+        </label>
+        <div className="col-span-2">
+          <button
+            onClick={() => onUpdate({ encashment_status: status, date_deposited: deposited || null, date_encashed: encashed || null })}
+            disabled={saving}
+            className="rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
+          >
+            {saving ? "Saving…" : "Update Encashment"}
+          </button>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+function RefundPanel({
+  order, mismatch, mismatchDiff, onUpdate, saving,
+}: {
+  order: MailOrderRow;
+  mismatch: "overpayment" | "underpayment" | null;
+  mismatchDiff: number;
+  onUpdate: (p: Record<string, unknown>) => void;
+  saving: boolean;
+}) {
+  const [amount, setAmount]         = useState(order.refund_amount != null ? String(order.refund_amount) : mismatch === "overpayment" ? String(mismatchDiff) : "");
+  const [confirmation, setConf]     = useState(order.refund_confirmation ?? "");
+  const [status, setStatus]         = useState<RefundStatus>(order.refund_status ?? "pending");
+  const [issued, setIssued]         = useState(order.date_refund_issued ?? "");
+  const [reaching, setReaching]     = useState(order.refund_reaching_on ?? "");
+
+  const refundOpts: { value: RefundStatus; label: string }[] = [
+    { value: "pending",             label: "Pending" },
+    { value: "issued",              label: "Issued" },
+    { value: "claimed",             label: "Claimed" },
+    { value: "expired",             label: "Expired" },
+    { value: "returned_to_company", label: "Returned to Company" },
+  ];
+
+  return (
+    <Section title="Refund">
+      <div className="grid grid-cols-2 gap-3">
+        <label className="block">
+          <span className="eyebrow block mb-1">Refund Amount</span>
+          <input type="text" value={amount} onChange={e => setAmount(e.target.value)}
+            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal" />
+        </label>
+        <label className="block">
+          <span className="eyebrow block mb-1">Confirmation #</span>
+          <input type="text" value={confirmation} onChange={e => setConf(e.target.value)}
+            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal" />
+        </label>
+        <div className="col-span-2">
+          <span className="eyebrow block mb-1">Refund Status</span>
+          <select value={status} onChange={e => setStatus(e.target.value as RefundStatus)}
+            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal">
+            {refundOpts.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </div>
+        <label className="block">
+          <span className="eyebrow block mb-1">Date Issued</span>
+          <input type="date" value={issued} onChange={e => setIssued(e.target.value)}
+            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal" />
+        </label>
+        <label className="block">
+          <span className="eyebrow block mb-1">Reaching On (3-month expiry)</span>
+          <input type="date" value={reaching} onChange={e => setReaching(e.target.value)}
+            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal" />
+        </label>
+        <div className="col-span-2">
+          <button
+            onClick={() => onUpdate({ refund_amount: parseNum(amount), refund_confirmation: confirmation || null, refund_status: status, date_refund_issued: issued || null, refund_reaching_on: reaching || null })}
+            disabled={saving}
+            className="rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
+          >
+            {saving ? "Saving…" : "Update Refund"}
+          </button>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+function ShopifyPanel({
+  order, onUpdate, saving,
+}: {
+  order: MailOrderRow;
+  onUpdate: (p: Record<string, unknown>) => void;
+  saving: boolean;
+}) {
+  const [shopifyNo, setShopifyNo]   = useState(order.shopify_order_number ?? "");
+  const [itemsOrdered, setItemsOrd] = useState(order.items_ordered ?? "");
+  const [shopifyVal, setShopifyVal] = useState(order.shopify_order_value != null ? String(order.shopify_order_value) : "");
+
+  return (
+    <Section title="Shopify Order">
+      <div className="grid grid-cols-2 gap-3">
+        <div className="col-span-2">
+          <Field label="Shopify Order #" value={shopifyNo} onChange={setShopifyNo} mono />
+        </div>
+        <div className="col-span-2">
+          <label className="block">
+            <span className="eyebrow block mb-1">Items Ordered</span>
+            <textarea
+              value={itemsOrdered}
+              onChange={e => setItemsOrd(e.target.value)}
+              rows={2}
+              className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal resize-none"
+            />
+          </label>
+        </div>
+        <Field label="Shopify Order Value" value={shopifyVal} onChange={setShopifyVal} mono />
+        <div className="col-span-2">
+          <button
+            onClick={() => onUpdate({ shopify_order_number: shopifyNo || null, items_ordered: itemsOrdered || null, shopify_order_value: parseNum(shopifyVal) })}
+            disabled={saving}
+            className="rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
+          >
+            {saving ? "Saving…" : "Update Shopify Details"}
+          </button>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+function CxPanel({
+  orderId, saving, setSaving, setToast, setErr,
+}: {
+  orderId: string;
+  saving: boolean;
+  setSaving: (v: boolean) => void;
+  setToast: (v: string | null) => void;
+  setErr: (v: string | null) => void;
+}) {
+  const [status, setStatus] = useState<CxStatus>("contacted_awaiting_response");
+  const [notes, setNotes]   = useState("");
+  const router = useRouter();
+
+  const opts: { value: CxStatus; label: string }[] = [
+    { value: "contacted_awaiting_response", label: "Contacted — Awaiting Response" },
+    { value: "customer_confirmed_sending",  label: "Customer Confirmed Sending" },
+    { value: "resolved",                    label: "Resolved" },
+    { value: "cannot_reach",                label: "Cannot Reach" },
+    { value: "escalated",                   label: "Escalated" },
+  ];
+
+  async function submit() {
+    setSaving(true); setErr(null); setToast(null);
+    const res = await fetch(`/api/orders/${orderId}/cx`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status, notes }),
+    });
+    const data = await res.json();
+    setSaving(false);
+    if (!res.ok) { setErr(data.error); return; }
+    setToast("Communication logged."); setNotes(""); router.refresh();
+  }
+
+  return (
+    <Section title="Customer Communication">
+      <div className="space-y-3">
+        <div>
+          <span className="eyebrow block mb-1">Status</span>
+          <select value={status} onChange={e => setStatus(e.target.value as CxStatus)}
+            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal">
+            {opts.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </div>
+        <div>
+          <span className="eyebrow block mb-1">Notes</span>
+          <textarea
+            value={notes}
+            onChange={e => setNotes(e.target.value)}
+            rows={2}
+            placeholder="Details about the communication…"
+            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal resize-none"
+          />
+        </div>
+        <button
+          onClick={submit}
+          disabled={saving}
+          className="rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
+        >
+          {saving ? "Logging…" : "Log Communication"}
+        </button>
+      </div>
+    </Section>
+  );
+}
