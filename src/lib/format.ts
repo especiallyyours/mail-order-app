@@ -38,21 +38,27 @@ export function daysUntil(iso: string | null | undefined): number | null {
   return Math.ceil(diff / 86400000);
 }
 
+// Phase 1 only surfaces pending/deposited/rejected in the UI ("Check Deposit
+// Status": Pending/Deposited/Bounced) — encashed and on_hold stay valid in
+// the DB enum for forward-compatibility but aren't offered as choices.
 export const ENCASHMENT_META: Record<EncashmentStatus, { label: string; className: string }> = {
   pending:   { label: "Pending",   className: "bg-marigold-tint text-marigold" },
   deposited: { label: "Deposited", className: "bg-blue-50 text-blue-700" },
-  encashed:  { label: "Encashed",  className: "bg-verified-tint text-verified" },
-  rejected:  { label: "Rejected",  className: "bg-postal-tint text-postal" },
+  encashed:  { label: "Deposited", className: "bg-blue-50 text-blue-700" },
+  rejected:  { label: "Bounced",   className: "bg-postal-tint text-postal" },
   on_hold:   { label: "On Hold",   className: "bg-line text-ink-soft" },
 };
 
+// Phase 1 only surfaces pending/ordered in the UI ("Order Status":
+// Pending/Order Placed) — completed/bounced/cancelled stay valid in the DB
+// enum for forward-compatibility but aren't offered as choices.
 export const ORDER_META: Record<OrderStatus, { label: string; className: string }> = {
-  pending:   { label: "Pending",   className: "bg-marigold-tint text-marigold" },
-  ordered:   { label: "Ordered",   className: "bg-blue-50 text-blue-700" },
-  completed: { label: "Completed", className: "bg-verified-tint text-verified" },
-  bounced:   { label: "Bounced",   className: "bg-postal-tint text-postal" },
-  on_hold:   { label: "On Hold",   className: "bg-line text-ink-soft" },
-  cancelled: { label: "Cancelled", className: "bg-line text-ink-soft" },
+  pending:   { label: "Pending",      className: "bg-marigold-tint text-marigold" },
+  ordered:   { label: "Order Placed", className: "bg-blue-50 text-blue-700" },
+  completed: { label: "Completed",    className: "bg-verified-tint text-verified" },
+  bounced:   { label: "Bounced",      className: "bg-postal-tint text-postal" },
+  on_hold:   { label: "On Hold",      className: "bg-line text-ink-soft" },
+  cancelled: { label: "Cancelled",    className: "bg-line text-ink-soft" },
 };
 
 export const CX_STATUS_META: Record<CxStatus, { label: string }> = {

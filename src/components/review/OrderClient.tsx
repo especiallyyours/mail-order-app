@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ScanViewer } from "./ScanViewer";
 import { RemarksThread } from "@/components/RemarksThread";
 import { ItemSearchInput } from "@/components/ItemSearchInput";
+import { HelpTip } from "@/components/HelpTip";
 import { EncashmentBadge, OrderBadge, RefundBadge } from "@/components/StatusBadge";
 import { money, fmtDate, daysUntil } from "@/lib/format";
 import type {
@@ -22,14 +23,17 @@ function parseNum(s: string | null | undefined): number | null {
 }
 
 function Field({
-  label, value, onChange, mono, disabled, type = "text", span2, placeholder,
+  label, value, onChange, mono, disabled, type = "text", span2, placeholder, labelExtra,
 }: {
   label: string; value: string; onChange?: (v: string) => void;
-  mono?: boolean; disabled?: boolean; type?: string; span2?: boolean; placeholder?: string;
+  mono?: boolean; disabled?: boolean; type?: string; span2?: boolean; placeholder?: string; labelExtra?: React.ReactNode;
 }) {
   return (
     <label className={`block ${span2 ? "col-span-2" : ""}`}>
-      <span className="eyebrow block mb-1">{label}</span>
+      <span className="eyebrow mb-1 flex items-center gap-1.5">
+        {label}
+        {labelExtra}
+      </span>
       <input
         type={type}
         value={value}
@@ -71,6 +75,16 @@ export function OrderClient({
   const router = useRouter();
   const [order, setOrder] = useState<MailOrderRow>(initialOrder);
   const [items, setItems] = useState<OrderItemRow[]>(initialItems);
+  // Raw typed text for decimal fields, keyed by item id — kept separate from
+  // the parsed numeric value so a trailing "." or "0" while typing (e.g.
+  // "1.5") doesn't get stripped by re-rendering the rounded number on every
+  // keystroke.
+  const [qtyText, setQtyText] = useState<Record<string, string>>(() =>
+    Object.fromEntries(initialItems.map(it => [it.id, it.qty != null ? String(it.qty) : ""]))
+  );
+  const [priceText, setPriceText] = useState<Record<string, string>>(() =>
+    Object.fromEntries(initialItems.map(it => [it.id, it.unit_price != null ? String(it.unit_price) : ""]))
+  );
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -145,17 +159,36 @@ export function OrderClient({
 
   // ── items helpers ────────────────────────────────────────────────────────
   function addItem() {
+    const id = crypto.randomUUID();
     setItems(prev => [...prev, {
-      id: crypto.randomUUID(), mail_order_id: order.id, position: prev.length,
+      id, mail_order_id: order.id, position: prev.length,
       item_number: null, item_name: null, size: null, color: null,
       qty: null, unit_price: null, line_total: null,
     }]);
+    setQtyText(prev => ({ ...prev, [id]: "" }));
+    setPriceText(prev => ({ ...prev, [id]: "" }));
   }
   function removeItem(i: number) {
     setItems(prev => prev.filter((_, idx) => idx !== i));
   }
   function setItem<K extends keyof OrderItemRow>(i: number, k: K, v: OrderItemRow[K]) {
     setItems(prev => prev.map((it, idx) => idx === i ? { ...it, [k]: v } : it));
+  }
+  function setQty(i: number, text: string) {
+    const it = items[i];
+    setQtyText(prev => ({ ...prev, [it.id]: text }));
+    const q = parseNum(text);
+    setItems(prev => prev.map((row, idx) => idx === i
+      ? { ...row, qty: q, line_total: q != null && row.unit_price != null ? q * row.unit_price : row.line_total }
+      : row));
+  }
+  function setUnitPrice(i: number, text: string) {
+    const it = items[i];
+    setPriceText(prev => ({ ...prev, [it.id]: text }));
+    const p = parseNum(text);
+    setItems(prev => prev.map((row, idx) => idx === i
+      ? { ...row, unit_price: p, line_total: p != null && row.qty != null ? p * row.qty : row.line_total }
+      : row));
   }
   function onItemSelect(i: number, item: ItemRow) {
     setItems(prev => prev.map((it, idx) => idx !== i ? it : {
@@ -167,6 +200,7 @@ export function OrderClient({
       unit_price: item.last_price,
       line_total: item.last_price != null && it.qty != null ? item.last_price * it.qty : null,
     }));
+    setPriceText(prev => ({ ...prev, [items[i].id]: item.last_price != null ? String(item.last_price) : prev[items[i].id] }));
   }
 
   const encClear = order.encashment_status === "deposited" || order.encashment_status === "encashed";
@@ -301,7 +335,14 @@ export function OrderClient({
               </>
             )}
 
-            <Field label="Mail Order Amount" value={order.mail_order_amount != null ? String(order.mail_order_amount) : ""} onChange={v => setF("mail_order_amount", parseNum(v))} mono disabled={!isUploader} />
+            <Field
+              label="Mail Order Amount"
+              labelExtra={<HelpTip text="The total value of this order. We compare it against the Amount Received (cheque/money order) to flag overpayment or underpayment." />}
+              value={order.mail_order_amount != null ? String(order.mail_order_amount) : ""}
+              onChange={v => setF("mail_order_amount", parseNum(v))}
+              mono
+              disabled={!isUploader}
+            />
             <Field label="Promo Code" value={order.promo_code ?? ""} onChange={v => setF("promo_code", v || null)} mono disabled={!isUploader} />
           </div>
         </Section>
@@ -334,11 +375,9 @@ export function OrderClient({
                       disabled={!isUploader}
                     />
                   </div>
-                  <Field label="Name" value={it.item_name ?? ""} onChange={v => setItem(i, "item_name", v || null)} disabled={!isUploader} />
                   <Field label="Size" value={it.size ?? ""} onChange={v => setItem(i, "size", v || null)} disabled={!isUploader} />
-                  <Field label="Color" value={it.color ?? ""} onChange={v => setItem(i, "color", v || null)} disabled={!isUploader} />
-                  <Field label="Qty" value={it.qty != null ? String(it.qty) : ""} onChange={v => { const q = parseNum(v); setItem(i, "qty", q); if (q != null && it.unit_price != null) setItem(i, "line_total", q * it.unit_price); }} mono disabled={!isUploader} />
-                  <Field label="Unit Price" value={it.unit_price != null ? String(it.unit_price) : ""} onChange={v => { const p = parseNum(v); setItem(i, "unit_price", p); if (p != null && it.qty != null) setItem(i, "line_total", p * it.qty); }} mono disabled={!isUploader} />
+                  <Field label="Qty" value={qtyText[it.id] ?? ""} onChange={v => setQty(i, v)} mono disabled={!isUploader} placeholder="0" />
+                  <Field label="Unit Price" value={priceText[it.id] ?? ""} onChange={v => setUnitPrice(i, v)} mono disabled={!isUploader} placeholder="0.00" />
                   <Field label="Line Total" value={it.line_total != null ? String(it.line_total) : ""} onChange={v => setItem(i, "line_total", parseNum(v))} mono disabled={!isUploader} />
                 </div>
               </div>
@@ -396,9 +435,9 @@ export function OrderClient({
         )}
         {isOrderManager && !encClear && (
           <div className="rounded-xl border border-line bg-surface p-4">
-            <h2 className="font-[family-name:var(--font-display)] font-semibold mb-2">Shopify Order</h2>
+            <h2 className="font-[family-name:var(--font-display)] font-semibold mb-2">Order Placement</h2>
             <p className="text-sm text-ink-soft">
-              Awaiting payment confirmation. Once the encashment status is cleared, you can create and record the Shopify order here.
+              Awaiting payment confirmation. Once Check Deposit Status is set to Deposited, you can place the order and record the Order ID here.
             </p>
           </div>
         )}
@@ -429,18 +468,15 @@ function EncashmentPanel({
 }) {
   const [status, setStatus] = useState<EncashmentStatus>(order.encashment_status as EncashmentStatus);
   const [deposited, setDeposited] = useState(order.date_deposited ?? "");
-  const [encashed, setEncashed] = useState(order.date_encashed ?? "");
 
   const opts: { value: EncashmentStatus; label: string }[] = [
     { value: "pending",   label: "Pending" },
     { value: "deposited", label: "Deposited" },
-    { value: "encashed",  label: "Encashed" },
-    { value: "on_hold",   label: "On Hold" },
-    { value: "rejected",  label: "Rejected / Bounced" },
+    { value: "rejected",  label: "Bounced" },
   ];
 
   return (
-    <Section title="Encashment Status">
+    <Section title="Check Deposit Status">
       <div className="grid grid-cols-2 gap-3">
         <div className="col-span-2">
           <span className="eyebrow block mb-1">Status</span>
@@ -457,18 +493,13 @@ function EncashmentPanel({
           <input type="date" value={deposited} onChange={e => setDeposited(e.target.value)}
             className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal" />
         </label>
-        <label className="block">
-          <span className="eyebrow block mb-1">Date Encashed</span>
-          <input type="date" value={encashed} onChange={e => setEncashed(e.target.value)}
-            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal" />
-        </label>
         <div className="col-span-2">
           <button
-            onClick={() => onUpdate({ encashment_status: status, date_deposited: deposited || null, date_encashed: encashed || null })}
+            onClick={() => onUpdate({ encashment_status: status, date_deposited: deposited || null })}
             disabled={saving}
             className="rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
           >
-            {saving ? "Saving…" : "Update Encashment"}
+            {saving ? "Saving…" : "Update Check Deposit Status"}
           </button>
         </div>
       </div>
@@ -550,35 +581,21 @@ function ShopifyPanel({
   onUpdate: (p: Record<string, unknown>) => void;
   saving: boolean;
 }) {
-  const [shopifyNo, setShopifyNo]   = useState(order.shopify_order_number ?? "");
-  const [itemsOrdered, setItemsOrd] = useState(order.items_ordered ?? "");
-  const [shopifyVal, setShopifyVal] = useState(order.shopify_order_value != null ? String(order.shopify_order_value) : "");
+  const [orderId, setOrderId] = useState(order.shopify_order_number ?? "");
 
   return (
-    <Section title="Shopify Order">
+    <Section title="Order Placement">
       <div className="grid grid-cols-2 gap-3">
         <div className="col-span-2">
-          <Field label="Shopify Order #" value={shopifyNo} onChange={setShopifyNo} mono />
+          <Field label="Order ID" value={orderId} onChange={setOrderId} mono placeholder="Paste the Shopify order ID" />
         </div>
-        <div className="col-span-2">
-          <label className="block">
-            <span className="eyebrow block mb-1">Items Ordered</span>
-            <textarea
-              value={itemsOrdered}
-              onChange={e => setItemsOrd(e.target.value)}
-              rows={2}
-              className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal resize-none"
-            />
-          </label>
-        </div>
-        <Field label="Shopify Order Value" value={shopifyVal} onChange={setShopifyVal} mono />
         <div className="col-span-2">
           <button
-            onClick={() => onUpdate({ shopify_order_number: shopifyNo || null, items_ordered: itemsOrdered || null, shopify_order_value: parseNum(shopifyVal) })}
-            disabled={saving}
+            onClick={() => onUpdate({ shopify_order_number: orderId || null })}
+            disabled={saving || !orderId.trim()}
             className="rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
           >
-            {saving ? "Saving…" : "Update Shopify Details"}
+            {saving ? "Saving…" : "Mark Order Placed"}
           </button>
         </div>
       </div>

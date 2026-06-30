@@ -13,7 +13,7 @@ export default async function FinancePage() {
   const { data: queue } = await supabase
     .from("mail_orders")
     .select("id, form_no, customer_name, email, payment_method, mail_order_amount, encashment_status, date_deposited, date_encashed, created_at")
-    .in("encashment_status", ["pending", "deposited", "on_hold"])
+    .in("encashment_status", ["pending"])
     .order("created_at", { ascending: false });
 
   const { data: refunds } = await supabase
@@ -36,13 +36,13 @@ export default async function FinancePage() {
       <h1 className="font-[family-name:var(--font-display)] text-2xl font-semibold mt-0.5 mb-6">Finance</h1>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-8">
-        <Stat label="Awaiting Encashment" value={queueRows.length} />
+        <Stat label="Awaiting Check Deposit" value={queueRows.length} />
         <Stat label="Amount In Queue" value={money(totalAwaiting)} mono />
         <Stat label="Refunds Outstanding" value={money(totalRefundDue)} mono accent="warn" />
       </div>
 
       <section className="mb-10">
-        <h2 className="font-[family-name:var(--font-display)] font-semibold mb-3">Encashment Queue</h2>
+        <h2 className="font-[family-name:var(--font-display)] font-semibold mb-3">Check Deposit Queue</h2>
         {queueRows.length === 0 ? (
           <Empty text="Nothing awaiting deposit or encashment." />
         ) : (

@@ -16,12 +16,6 @@ export default async function CxQueuePage() {
     .eq("encashment_status", "rejected")
     .order("created_at", { ascending: false });
 
-  const { data: onHold } = await supabase
-    .from("mail_orders")
-    .select("id, form_no, customer_name, phone, email, mail_order_amount, encashment_status, created_at")
-    .eq("encashment_status", "on_hold")
-    .order("created_at", { ascending: false });
-
   const { data: refundExp } = await supabase
     .from("mail_orders")
     .select("id, form_no, customer_name, phone, email, refund_amount, refund_reaching_on, encashment_status")
@@ -41,12 +35,8 @@ export default async function CxQueuePage() {
       </h1>
 
       <div className="space-y-8">
-        <Group title="Bounced / Rejected Payments" count={bounced?.length ?? 0} accent="postal">
+        <Group title="Bounced Payments" count={bounced?.length ?? 0} accent="postal">
           <OrderList rows={bounced ?? []} />
-        </Group>
-
-        <Group title="On Hold — Payment Not Reflected" count={onHold?.length ?? 0} accent="warn">
-          <OrderList rows={onHold ?? []} />
         </Group>
 
         <Group title="Refund Expiring Within 30 Days" count={expiring.length} accent="postal">
