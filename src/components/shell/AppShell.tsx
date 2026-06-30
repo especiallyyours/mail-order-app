@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import type { UserRole } from "@/lib/types";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
 import { MobileDrawer } from "./MobileDrawer";
@@ -14,14 +13,12 @@ type RefundAlert = {
 };
 
 export function AppShell({
-  role,
   displayName,
   roleLabel,
   isAdmin,
   refundAlerts,
   children,
 }: {
-  role: UserRole;
   displayName: string;
   roleLabel: string;
   isAdmin: boolean;
@@ -32,8 +29,8 @@ export function AppShell({
 
   return (
     <div className="min-h-screen flex">
-      <Sidebar role={role} />
-      <MobileDrawer role={role} open={drawerOpen} onClose={() => setDrawerOpen(false)} />
+      <Sidebar />
+      <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
       <div className="flex-1 flex flex-col min-w-0">
         <Header
           displayName={displayName}

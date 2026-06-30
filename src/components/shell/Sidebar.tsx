@@ -4,14 +4,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { Brand } from "@/components/Brand";
-import type { UserRole } from "@/lib/types";
 import { MenuIcon } from "./icons";
 import { getNavItems } from "./navItems";
 
-export function Sidebar({ role }: { role: UserRole }) {
+export function Sidebar() {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
-  const items = getNavItems(role);
+  const items = getNavItems();
 
   return (
     <aside

@@ -8,9 +8,10 @@ interface Props {
   onChange: (v: string) => void;
   onSelect: (item: ItemRow) => void;
   placeholder?: string;
+  disabled?: boolean;
 }
 
-export function ItemSearchInput({ value, onChange, onSelect, placeholder }: Props) {
+export function ItemSearchInput({ value, onChange, onSelect, placeholder, disabled }: Props) {
   const [results, setResults] = useState<ItemRow[]>([]);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -42,7 +43,8 @@ export function ItemSearchInput({ value, onChange, onSelect, placeholder }: Prop
         onChange={(e) => search(e.target.value)}
         onFocus={() => value && results.length > 0 && setOpen(true)}
         placeholder={placeholder ?? "Search item number or name…"}
-        className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal transition-colors"
+        disabled={disabled}
+        className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
       />
       {open && (
         <ul className="absolute left-0 right-0 top-full mt-1 z-20 rounded-md border border-line bg-surface shadow-lift max-h-52 overflow-y-auto">

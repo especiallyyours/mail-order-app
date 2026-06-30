@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { ScanViewer } from "./ScanViewer";
 import { RemarksThread } from "@/components/RemarksThread";
 import { ItemSearchInput } from "@/components/ItemSearchInput";
@@ -41,10 +42,13 @@ function Field({
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="rounded-xl border border-line bg-surface p-4">
-      <h2 className="font-[family-name:var(--font-display)] font-semibold mb-4">{title}</h2>
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="font-[family-name:var(--font-display)] font-semibold">{title}</h2>
+        {action}
+      </div>
       {children}
     </section>
   );
@@ -233,7 +237,17 @@ export function OrderClient({
           </div>
         </Section>
 
-        <Section title="Customer">
+        <Section
+          title="Customer"
+          action={(order.customer_name || order.email) && (
+            <Link
+              href={`/customers/${encodeURIComponent((order.email || order.customer_name || order.id).toLowerCase())}`}
+              className="text-xs text-teal hover:underline"
+            >
+              View full history →
+            </Link>
+          )}
+        >
           <div className="grid grid-cols-2 gap-3">
             <Field label="Name" value={order.customer_name ?? ""} onChange={v => setF("customer_name", v || null)} span2 disabled={!isUploader} />
             <Field label="Phone" value={order.phone ?? ""} onChange={v => setF("phone", v || null)} mono disabled={!isUploader} />
@@ -305,11 +319,19 @@ export function OrderClient({
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="col-span-2">
-                    <span className="eyebrow block mb-1">Item Number / Name</span>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="eyebrow">Item Number / Name</span>
+                      {it.item_number && (
+                        <Link href={`/items/${encodeURIComponent(it.item_number)}`} className="text-xs text-teal hover:underline">
+                          View item →
+                        </Link>
+                      )}
+                    </div>
                     <ItemSearchInput
                       value={it.item_number ?? ""}
                       onChange={v => setItem(i, "item_number", v || null)}
                       onSelect={item => onItemSelect(i, item)}
+                      disabled={!isUploader}
                     />
                   </div>
                   <Field label="Name" value={it.item_name ?? ""} onChange={v => setItem(i, "item_name", v || null)} disabled={!isUploader} />

@@ -13,11 +13,11 @@ export default async function CustomersPage() {
     .order("customer_name");
 
   // Group by email or name
-  const map = new Map<string, { name: string; phone: string; email: string; address: string; city: string; state: string; zip: string; orders: string[] }>();
+  const map = new Map<string, { key: string; name: string; phone: string; email: string; address: string; city: string; state: string; zip: string; orders: string[] }>();
   for (const o of orders ?? []) {
     const key = (o.email || o.customer_name || o.id).toLowerCase();
     if (!map.has(key)) {
-      map.set(key, { name: o.customer_name ?? "—", phone: o.phone ?? "—", email: o.email ?? "—", address: o.address ?? "", city: o.city ?? "", state: o.state ?? "", zip: o.zip ?? "", orders: [] });
+      map.set(key, { key, name: o.customer_name ?? "—", phone: o.phone ?? "—", email: o.email ?? "—", address: o.address ?? "", city: o.city ?? "", state: o.state ?? "", zip: o.zip ?? "", orders: [] });
     }
     map.get(key)!.orders.push(o.id);
   }
@@ -42,16 +42,18 @@ export default async function CustomersPage() {
               </td></tr>
             ) : customers.map((c, i) => (
               <tr key={i} className="border-b border-line last:border-0 hover:bg-paper/60">
-                <Td><span className="font-medium">{c.name}</span></Td>
+                <Td>
+                  <Link href={`/customers/${encodeURIComponent(c.key)}`} className="font-medium hover:text-teal transition-colors">
+                    {c.name}
+                  </Link>
+                </Td>
                 <Td mono>{c.phone}</Td>
                 <Td>{c.email}</Td>
                 <Td>{[c.city, c.state].filter(Boolean).join(", ") || "—"}</Td>
                 <Td right>
-                  {c.orders.length === 1 ? (
-                    <Link href={`/orders/${c.orders[0]}`} className="font-mono text-teal hover:underline">1 order</Link>
-                  ) : (
-                    <span className="font-mono">{c.orders.length} orders</span>
-                  )}
+                  <Link href={`/customers/${encodeURIComponent(c.key)}`} className="font-mono text-teal hover:underline">
+                    {c.orders.length} order{c.orders.length === 1 ? "" : "s"}
+                  </Link>
                 </Td>
               </tr>
             ))}

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { EncashmentBadge, OrderBadge } from "@/components/StatusBadge";
+import { CustomerLink } from "@/components/CustomerLink";
 import { ImportButton } from "@/components/ImportButton";
 import { money, fmtDate, daysUntil } from "@/lib/format";
 import type { EncashmentStatus, OrderStatus } from "@/lib/types";
@@ -22,7 +23,7 @@ export default async function OrdersPage({
 
   let query = supabase
     .from("mail_orders")
-    .select("id, form_no, date_received, customer_name, phone, payment_method, mail_order_amount, encashment_status, order_status, refund_reaching_on, created_at")
+    .select("id, form_no, date_received, customer_name, email, phone, payment_method, mail_order_amount, encashment_status, order_status, refund_reaching_on, created_at")
     .order("created_at", { ascending: false })
     .limit(200);
 
@@ -111,11 +112,7 @@ export default async function OrdersPage({
                         </Link>
                       </Td>
                       <Td mono>{fmtDate(r.date_received)}</Td>
-                      <Td>
-                        <Link href={`/orders/${r.id}`} className="font-medium hover:text-teal transition-colors">
-                          {r.customer_name || <span className="text-ink-faint italic">Unnamed</span>}
-                        </Link>
-                      </Td>
+                      <Td><CustomerLink name={r.customer_name} email={r.email} id={r.id} /></Td>
                       <Td>
                         <span className="eyebrow">
                           {r.payment_method === "credit_card" ? "Card"

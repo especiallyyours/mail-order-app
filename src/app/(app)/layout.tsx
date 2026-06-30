@@ -33,7 +33,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <AppShell
-      role={role}
       displayName={displayName}
       roleLabel={ROLE_LABELS[role]}
       isAdmin={isAdmin}

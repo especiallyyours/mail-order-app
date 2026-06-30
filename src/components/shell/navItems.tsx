@@ -1,4 +1,3 @@
-import type { UserRole } from "@/lib/types";
 import {
   HomeIcon, BoxIcon, ClipboardIcon, UsersIcon, FileIcon, FinanceIcon, HeadsetIcon,
 } from "./icons";
@@ -10,8 +9,9 @@ export type NavItem = {
   match: (path: string) => boolean;
 };
 
-export function getNavItems(role: UserRole): NavItem[] {
-  const isCx = role === "cx_agent" || role === "admin";
+// Everyone can view every module — editing is gated per-action inside each
+// page/API route, not by hiding the module from the sidebar.
+export function getNavItems(): NavItem[] {
   return [
     { href: "/", label: "Dashboard", icon: HomeIcon, match: (p) => p === "/" },
     { href: "/orders", label: "Orders", icon: ClipboardIcon, match: (p) => p.startsWith("/orders") },
@@ -19,6 +19,6 @@ export function getNavItems(role: UserRole): NavItem[] {
     { href: "/customers", label: "Customers", icon: UsersIcon, match: (p) => p.startsWith("/customers") },
     { href: "/documents", label: "Documents", icon: FileIcon, match: (p) => p.startsWith("/documents") },
     { href: "/finance", label: "Finance", icon: FinanceIcon, match: (p) => p.startsWith("/finance") },
-    ...(isCx ? [{ href: "/cx", label: "CX Queue", icon: HeadsetIcon, match: (p: string) => p.startsWith("/cx") }] : []),
+    { href: "/cx", label: "CX Queue", icon: HeadsetIcon, match: (p) => p.startsWith("/cx") },
   ];
 }

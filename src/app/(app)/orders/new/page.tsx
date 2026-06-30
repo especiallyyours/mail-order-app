@@ -1,8 +1,18 @@
 import { Uploader } from "@/components/Uploader";
 import { ImportButton } from "@/components/ImportButton";
 import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
 
-export default function NewOrderPage() {
+export const dynamic = "force-dynamic";
+
+export default async function NewOrderPage() {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  const { data: profile } = await supabase
+    .from("profiles").select("role").eq("id", user!.id).single();
+  const role = profile?.role ?? "uploader";
+  const canUpload = role === "uploader" || role === "admin";
+
   return (
     <div className="mx-auto max-w-xl px-5 py-12">
       <Link href="/orders" className="eyebrow hover:text-ink transition-colors">← Orders</Link>
@@ -10,22 +20,31 @@ export default function NewOrderPage() {
         New Mail Order
       </h1>
 
-      <div className="space-y-6">
-        <div className="rounded-xl border border-line bg-surface p-6 shadow-card">
-          <h2 className="font-[family-name:var(--font-display)] font-semibold mb-1">Upload a scan</h2>
-          <p className="text-sm text-ink-soft mb-4">PDF or image of the physical mail order form.</p>
-          <Uploader />
-        </div>
+      {canUpload ? (
+        <div className="space-y-6">
+          <div className="rounded-xl border border-line bg-surface p-6 shadow-card">
+            <h2 className="font-[family-name:var(--font-display)] font-semibold mb-1">Upload a scan</h2>
+            <p className="text-sm text-ink-soft mb-4">PDF or image of the physical mail order form.</p>
+            <Uploader />
+          </div>
 
-        <div className="rounded-xl border border-line bg-surface p-6 shadow-card">
-          <h2 className="font-[family-name:var(--font-display)] font-semibold mb-1">Import from Excel</h2>
-          <p className="text-sm text-ink-soft mb-4">
-            Upload a spreadsheet (.xlsx) to import multiple orders at once.
-            Each row becomes one order.
-          </p>
-          <ImportButton />
+          <div className="rounded-xl border border-line bg-surface p-6 shadow-card">
+            <h2 className="font-[family-name:var(--font-display)] font-semibold mb-1">Import from Excel</h2>
+            <p className="text-sm text-ink-soft mb-4">
+              Upload a spreadsheet (.xlsx) to import multiple orders at once.
+              Each row becomes one order.
+            </p>
+            <ImportButton />
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="rounded-xl border border-dashed border-line-strong bg-surface p-8 text-center">
+          <p className="text-sm text-ink-soft">
+            Only uploaders can create new orders. You can view existing orders on the{" "}
+            <Link href="/orders" className="text-teal hover:underline">Orders</Link> page.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

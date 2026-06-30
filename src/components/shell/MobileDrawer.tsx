@@ -3,20 +3,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Brand } from "@/components/Brand";
-import type { UserRole } from "@/lib/types";
 import { getNavItems } from "./navItems";
 
 export function MobileDrawer({
-  role,
   open,
   onClose,
 }: {
-  role: UserRole;
   open: boolean;
   onClose: () => void;
 }) {
   const pathname = usePathname();
-  const items = getNavItems(role);
+  const items = getNavItems();
 
   if (!open) return null;
 

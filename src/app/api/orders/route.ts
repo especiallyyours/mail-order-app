@@ -25,6 +25,12 @@ export async function POST(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
 
+  const { data: profile } = await supabase
+    .from("profiles").select("role").eq("id", user.id).single();
+  if (profile?.role !== "uploader" && profile?.role !== "admin") {
+    return NextResponse.json({ error: "Only uploaders can create orders." }, { status: 403 });
+  }
+
   const form = await request.formData();
   const file = form.get("file");
 

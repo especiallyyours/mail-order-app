@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fmtDate } from "@/lib/format";
 import { FileIcon } from "@/components/shell/icons";
+import { CustomerLink } from "@/components/CustomerLink";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,7 @@ export default async function DocumentsPage() {
 
   const { data: orders } = await supabase
     .from("mail_orders")
-    .select("id, file_path, original_filename, mime_type, customer_name, form_no, uploader_id, entry_mode, created_at")
+    .select("id, file_path, original_filename, mime_type, customer_name, email, form_no, uploader_id, entry_mode, created_at")
     .not("file_path", "is", null)
     .order("created_at", { ascending: false })
     .limit(300);
@@ -58,6 +59,7 @@ export default async function DocumentsPage() {
               <tr className="border-b border-line bg-paper/60">
                 <Th>File</Th>
                 <Th>Order</Th>
+                <Th>Customer</Th>
                 <Th>Uploaded By</Th>
                 <Th>Date</Th>
                 <Th right>Action</Th>
@@ -75,10 +77,11 @@ export default async function DocumentsPage() {
                     </div>
                   </Td>
                   <Td>
-                    <Link href={`/orders/${r.id}`} className="hover:text-teal transition-colors">
-                      {r.form_no || r.customer_name || <span className="text-ink-faint italic">Unnamed</span>}
+                    <Link href={`/orders/${r.id}`} className="font-mono hover:text-teal transition-colors">
+                      {r.form_no || "—"}
                     </Link>
                   </Td>
+                  <Td><CustomerLink name={r.customer_name} email={r.email} id={r.id} /></Td>
                   <Td>{r.uploader_id ? (uploaderMap.get(r.uploader_id) ?? "—") : "—"}</Td>
                   <Td mono>{fmtDate(r.created_at)}</Td>
                   <Td right>

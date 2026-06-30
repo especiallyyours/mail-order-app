@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { money, fmtDate } from "@/lib/format";
 import { AddItemForm } from "./AddItemForm";
@@ -41,7 +42,11 @@ export default async function ItemsPage() {
               </td></tr>
             ) : (items ?? []).map((item) => (
               <tr key={item.id} className="border-b border-line last:border-0 hover:bg-paper/60">
-                <Td mono>{item.item_number}</Td>
+                <Td mono>
+                  <Link href={`/items/${encodeURIComponent(item.item_number)}`} className="hover:text-teal transition-colors">
+                    {item.item_number}
+                  </Link>
+                </Td>
                 <Td>{item.item_name || "—"}</Td>
                 <Td>{item.size || "—"}</Td>
                 <Td>{item.color || "—"}</Td>

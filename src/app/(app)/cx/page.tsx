@@ -1,19 +1,14 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { redirect } from "next/navigation";
 import { money, fmtDate, daysUntil } from "@/lib/format";
 import { EncashmentBadge } from "@/components/StatusBadge";
+import { CustomerLink } from "@/components/CustomerLink";
 import type { EncashmentStatus } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function CxQueuePage() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
-  const role = profile?.role ?? "uploader";
-
-  if (role !== "cx_agent" && role !== "admin") redirect("/");
 
   const { data: bounced } = await supabase
     .from("mail_orders")
@@ -68,7 +63,7 @@ export default async function CxQueuePage() {
                   {expiring.map(r => (
                     <tr key={r.id} className="border-b border-line last:border-0 hover:bg-paper/60">
                       <Td><Link href={`/orders/${r.id}`} className="font-mono hover:text-teal">{r.form_no || "—"}</Link></Td>
-                      <Td><Link href={`/orders/${r.id}`} className="font-medium hover:text-teal">{r.customer_name || "—"}</Link></Td>
+                      <Td><CustomerLink name={r.customer_name} email={r.email} id={r.id} /></Td>
                       <Td mono>{r.phone || "—"}</Td>
                       <Td right mono>{money(r.refund_amount)}</Td>
                       <Td><span className="text-postal font-medium">{fmtDate(r.refund_reaching_on)} ({daysUntil(r.refund_reaching_on)}d)</span></Td>
@@ -97,7 +92,7 @@ function OrderList({ rows }: { rows: Array<Record<string, unknown>> }) {
           {rows.map((r) => (
             <tr key={r.id as string} className="border-b border-line last:border-0 hover:bg-paper/60">
               <Td><Link href={`/orders/${r.id}`} className="font-mono hover:text-teal">{(r.form_no as string) || "—"}</Link></Td>
-              <Td><Link href={`/orders/${r.id}`} className="font-medium hover:text-teal">{(r.customer_name as string) || "—"}</Link></Td>
+              <Td><CustomerLink name={r.customer_name as string | null} email={r.email as string | null} id={r.id as string} /></Td>
               <Td mono>{(r.phone as string) || "—"}</Td>
               <Td>{(r.email as string) || "—"}</Td>
               <Td right mono>{money(r.mail_order_amount as number)}</Td>
