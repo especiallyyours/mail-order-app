@@ -15,7 +15,7 @@ export default async function AdminUsersPage() {
     .from("profiles").select("id, full_name, email, role, created_at").order("created_at");
 
   return (
-    <div className="mx-auto max-w-3xl px-5 py-8">
+    <div className="mx-auto max-w-3xl px-5 py-6">
       <p className="eyebrow">Admin</p>
       <h1 className="font-[family-name:var(--font-display)] text-2xl font-semibold mt-0.5 mb-2">User Management</h1>
       <p className="text-sm text-ink-soft mb-6">

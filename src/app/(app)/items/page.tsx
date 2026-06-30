@@ -16,7 +16,7 @@ export default async function ItemsPage() {
     .from("items").select("*").order("item_number").limit(500);
 
   return (
-    <div className="mx-auto max-w-4xl px-5 py-8">
+    <div className="mx-auto max-w-4xl px-5 py-6">
       <p className="eyebrow">Catalog</p>
       <h1 className="font-[family-name:var(--font-display)] text-2xl font-semibold mt-0.5 mb-6">Items</h1>
 

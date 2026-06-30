@@ -43,7 +43,7 @@ export default async function Dashboard() {
   const recent = rows.slice(0, 8);
 
   return (
-    <div className="mx-auto max-w-6xl px-5 py-8">
+    <div className="mx-auto max-w-6xl px-5 py-6">
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
         <div>

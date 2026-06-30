@@ -7,6 +7,7 @@ import { ScanViewer } from "./ScanViewer";
 import { RemarksThread } from "@/components/RemarksThread";
 import { ItemSearchInput } from "@/components/ItemSearchInput";
 import { HelpTip } from "@/components/HelpTip";
+import { Spinner } from "@/components/Spinner";
 import { EncashmentBadge, OrderBadge, RefundBadge } from "@/components/StatusBadge";
 import { money, fmtDate, daysUntil } from "@/lib/format";
 import type {
@@ -48,9 +49,9 @@ function Field({
 
 function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-line bg-surface p-4">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="font-[family-name:var(--font-display)] font-semibold">{title}</h2>
+    <section className="rounded-xl border border-line bg-surface p-3.5">
+      <div className="flex items-center justify-between mb-2.5">
+        <h2 className="font-[family-name:var(--font-display)] font-semibold text-sm">{title}</h2>
         {action}
       </div>
       {children}
@@ -225,11 +226,11 @@ export function OrderClient({
       </div>
 
       {/* RIGHT — form */}
-      <div className="space-y-4">
+      <div className="space-y-3">
 
         {/* Status — visible to every role; only editable via the gated panels below */}
         <Section title="Status">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             <div>
               <span className="eyebrow block mb-1.5">Check Deposit Status</span>
               <EncashmentBadge status={order.encashment_status as EncashmentStatus} />
@@ -278,7 +279,7 @@ export function OrderClient({
 
         {/* ── SECTION A: Form Data (Uploader) ─────────────────────────── */}
         <Section title="Order Details">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             <Field label="Date Received" type="date" value={order.date_received ?? ""} onChange={v => setF("date_received", v || null)} disabled={!isUploader} />
             <Field label="Form No" value={order.form_no ?? ""} onChange={v => setF("form_no", v || null)} mono disabled={!isUploader} />
           </div>
@@ -295,7 +296,7 @@ export function OrderClient({
             </Link>
           )}
         >
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             <Field label="Name" value={order.customer_name ?? ""} onChange={v => setF("customer_name", v || null)} span2 disabled={!isUploader} />
             <Field label="Phone" value={order.phone ?? ""} onChange={v => setF("phone", v || null)} mono disabled={!isUploader} />
             <Field label="Email" value={order.email ?? ""} onChange={v => setF("email", v || null)} span2 disabled={!isUploader} />
@@ -307,7 +308,7 @@ export function OrderClient({
         </Section>
 
         <Section title="Payment">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             <div className="col-span-2">
               <span className="eyebrow block mb-1">Payment Method</span>
               <div className="flex gap-2">
@@ -362,10 +363,10 @@ export function OrderClient({
 
         {/* Items */}
         <Section title="Items Requested">
-          <div className="space-y-3">
+          <div className="space-y-2">
             {items.map((it, i) => (
-              <div key={it.id} className="rounded-lg border border-line p-3 bg-paper/60">
-                <div className="flex items-center justify-between mb-2">
+              <div key={it.id} className="rounded-lg border border-line p-2.5 bg-paper/60">
+                <div className="flex items-center justify-between mb-1.5">
                   <span className="eyebrow">Item {i + 1}</span>
                   {isUploader && (
                     <button onClick={() => removeItem(i)} className="text-xs text-postal hover:underline">Remove</button>
@@ -407,8 +408,9 @@ export function OrderClient({
             <button
               onClick={saveFormData}
               disabled={saving}
-              className="rounded-md bg-teal text-white px-5 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
+              className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-5 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
             >
+              {saving && <Spinner />}
               {saving ? "Saving…" : "Save"}
             </button>
             {toast && <span className="text-sm text-verified">{toast}</span>}
@@ -490,7 +492,7 @@ function EncashmentPanel({
 
   return (
     <Section title="Check Deposit Status">
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-2.5">
         <div className="col-span-2">
           <span className="eyebrow block mb-1">Status</span>
           <select
@@ -510,8 +512,9 @@ function EncashmentPanel({
           <button
             onClick={() => onUpdate({ encashment_status: status, date_deposited: deposited || null })}
             disabled={saving}
-            className="rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
+            className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
           >
+            {saving && <Spinner />}
             {saving ? "Saving…" : "Update Check Deposit Status"}
           </button>
         </div>
@@ -545,7 +548,7 @@ function RefundPanel({
 
   return (
     <Section title="Refund">
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-2.5">
         <label className="block">
           <span className="eyebrow block mb-1">Refund Amount</span>
           <input type="text" value={amount} onChange={e => setAmount(e.target.value)}
@@ -577,8 +580,9 @@ function RefundPanel({
           <button
             onClick={() => onUpdate({ refund_amount: parseNum(amount), refund_confirmation: confirmation || null, refund_status: status, date_refund_issued: issued || null, refund_reaching_on: reaching || null })}
             disabled={saving}
-            className="rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
+            className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
           >
+            {saving && <Spinner />}
             {saving ? "Saving…" : "Update Refund"}
           </button>
         </div>
@@ -598,7 +602,7 @@ function ShopifyPanel({
 
   return (
     <Section title="Order Placement">
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-2.5">
         <div className="col-span-2">
           <Field label="Order ID" value={orderId} onChange={setOrderId} mono placeholder="Paste the Shopify order ID" />
         </div>
@@ -606,8 +610,9 @@ function ShopifyPanel({
           <button
             onClick={() => onUpdate({ shopify_order_number: orderId || null })}
             disabled={saving || !orderId.trim()}
-            className="rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
+            className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
           >
+            {saving && <Spinner />}
             {saving ? "Saving…" : "Mark Order Placed"}
           </button>
         </div>
@@ -673,8 +678,9 @@ function CxPanel({
         <button
           onClick={submit}
           disabled={saving}
-          className="rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
+          className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
         >
+          {saving && <Spinner />}
           {saving ? "Logging…" : "Log Communication"}
         </button>
       </div>

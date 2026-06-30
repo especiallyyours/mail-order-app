@@ -49,8 +49,8 @@
   --color-verified: var(--verified);
   --color-verified-tint: var(--verified-tint);
 
-  --font-display: var(--font-space-grotesk);
-  --font-sans: var(--font-plex-sans);
+  --font-display: var(--font-poppins);
+  --font-sans: var(--font-poppins);
   --font-mono: var(--font-plex-mono);
   --font-logo: var(--font-cinzel);
 }

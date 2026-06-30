@@ -42,7 +42,7 @@ export default async function DocumentsPage() {
   );
 
   return (
-    <div className="mx-auto max-w-5xl px-5 py-8">
+    <div className="mx-auto max-w-5xl px-5 py-6">
       <p className="eyebrow">Files</p>
       <h1 className="font-[family-name:var(--font-display)] text-2xl font-semibold mt-0.5 mb-1">Documents</h1>
       <p className="text-sm text-ink-soft mb-6">Every scanned order form and check uploaded into the system.</p>

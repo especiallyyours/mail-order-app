@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Spinner } from "@/components/Spinner";
 
 export function ImportButton() {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -35,8 +36,9 @@ export function ImportButton() {
       <button
         onClick={() => inputRef.current?.click()}
         disabled={busy}
-        className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium hover:bg-paper disabled:opacity-60 transition-colors"
+        className="inline-flex items-center gap-2 rounded-md border border-line-strong px-4 py-2 text-sm font-medium hover:bg-paper disabled:opacity-60 transition-colors"
       >
+        {busy && <Spinner className="w-3.5 h-3.5 border-ink-soft/30 border-t-ink-soft" />}
         {busy ? "Importing…" : "Import Excel"}
       </button>
       <input

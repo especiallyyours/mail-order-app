@@ -49,7 +49,7 @@ export default async function CustomerDetailPage({
   const totalOrdered = customerOrders.reduce((s, o) => s + (o.mail_order_amount ?? 0), 0);
 
   return (
-    <div className="mx-auto max-w-4xl px-5 py-8">
+    <div className="mx-auto max-w-4xl px-5 py-6">
       <Link href="/customers" className="eyebrow hover:text-ink transition-colors">← Customers</Link>
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mt-2 mb-8">

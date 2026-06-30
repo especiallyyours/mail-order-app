@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import type { RemarkRow } from "@/lib/types";
 import { ROLE_LABELS } from "@/lib/format";
 import type { UserRole } from "@/lib/types";
+import { Spinner } from "@/components/Spinner";
 
 export function RemarksThread({ orderId }: { orderId: string }) {
   const [remarks, setRemarks] = useState<RemarkRow[]>([]);
@@ -71,9 +72,9 @@ export function RemarksThread({ orderId }: { orderId: string }) {
         <button
           type="submit"
           disabled={saving || !content.trim()}
-          className="rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-50 transition-colors"
+          className="inline-flex items-center justify-center rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-50 transition-colors min-w-[52px]"
         >
-          {saving ? "…" : "Add"}
+          {saving ? <Spinner /> : "Add"}
         </button>
       </form>
     </div>

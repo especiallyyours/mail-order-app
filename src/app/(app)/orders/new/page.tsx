@@ -14,7 +14,7 @@ export default async function NewOrderPage() {
   const canUpload = role === "uploader" || role === "admin";
 
   return (
-    <div className="mx-auto max-w-xl px-5 py-12">
+    <div className="mx-auto max-w-xl px-5 py-8">
       <Link href="/orders" className="eyebrow hover:text-ink transition-colors">← Orders</Link>
       <h1 className="font-[family-name:var(--font-display)] text-2xl font-semibold mt-2 mb-8">
         New Mail Order

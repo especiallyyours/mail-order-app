@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import {
-  Space_Grotesk,
-  IBM_Plex_Sans,
+  Poppins,
   IBM_Plex_Mono,
   Cinzel,
 } from "next/font/google";
@@ -16,15 +15,11 @@ const cinzel = Cinzel({
   display: "swap",
 });
 
-const spaceGrotesk = Space_Grotesk({
-  variable: "--font-space-grotesk",
-  subsets: ["latin"],
-  display: "swap",
-});
-
-const plexSans = IBM_Plex_Sans({
-  variable: "--font-plex-sans",
-  weight: ["400", "500", "600"],
+// Poppins is the primary UI typeface — used for both headings and body
+// text across the tool.
+const poppins = Poppins({
+  variable: "--font-poppins",
+  weight: ["400", "500", "600", "700"],
   subsets: ["latin"],
   display: "swap",
 });
@@ -50,7 +45,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${cinzel.variable} ${spaceGrotesk.variable} ${plexSans.variable} ${plexMono.variable} h-full`}
+      className={`${cinzel.variable} ${poppins.variable} ${plexMono.variable} h-full`}
     >
       <body className="min-h-full">{children}</body>
     </html>

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Spinner } from "@/components/Spinner";
 
 export function AddItemForm() {
   const router = useRouter();
@@ -58,8 +59,9 @@ export function AddItemForm() {
         <button
           type="submit"
           disabled={saving || !form.item_number.trim()}
-          className="rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
+          className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
         >
+          {saving && <Spinner />}
           {saving ? "Saving…" : "Save Item"}
         </button>
         {msg && <span className="text-sm text-verified">{msg}</span>}
