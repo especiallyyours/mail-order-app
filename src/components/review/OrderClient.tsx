@@ -227,12 +227,25 @@ export function OrderClient({
       {/* RIGHT — form */}
       <div className="space-y-4">
 
-        {/* Status row */}
-        <div className="flex items-center gap-3 flex-wrap">
-          <EncashmentBadge status={order.encashment_status as EncashmentStatus} />
-          <OrderBadge status={order.order_status as OrderStatus} />
-          {order.refund_status && <RefundBadge status={order.refund_status as RefundStatus} />}
-        </div>
+        {/* Status — visible to every role; only editable via the gated panels below */}
+        <Section title="Status">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <span className="eyebrow block mb-1.5">Check Deposit Status</span>
+              <EncashmentBadge status={order.encashment_status as EncashmentStatus} />
+            </div>
+            <div>
+              <span className="eyebrow block mb-1.5">Order Status</span>
+              <OrderBadge status={order.order_status as OrderStatus} />
+            </div>
+            {order.refund_status && (
+              <div className="col-span-2">
+                <span className="eyebrow block mb-1.5">Refund Status</span>
+                <RefundBadge status={order.refund_status as RefundStatus} />
+              </div>
+            )}
+          </div>
+        </Section>
 
         {/* Mismatch banner */}
         {mismatch === "overpayment" && (
