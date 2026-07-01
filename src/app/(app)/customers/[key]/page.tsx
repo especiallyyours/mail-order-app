@@ -37,6 +37,14 @@ export default async function CustomerDetailPage({
     .in("mail_order_id", orderIds)
     .order("created_at", { ascending: false });
 
+  const { data: remarkRows } = await supabase
+    .from("remarks")
+    .select("*")
+    .in("mail_order_id", orderIds)
+    .order("created_at", { ascending: false });
+
+  const orderFormNo = new Map(customerOrders.map((o) => [o.id, o.form_no]));
+
   const scans = customerOrders.filter((o) => o.file_path);
   const admin = createAdminClient();
   const scanUrls = new Map<string, string>();
@@ -226,6 +234,35 @@ export default async function CustomerDetailPage({
                   <span className="eyebrow">{fmtDate(log.created_at)} · {log.cx_user_name}</span>
                 </div>
                 {log.notes && <p className="text-sm text-ink-soft mt-1">{log.notes}</p>}
+              </div>
+            ))}
+          </div>
+        )}
+      </Section>
+
+      {/* Remarks — every remark left on any of this customer's orders */}
+      <Section title="Remarks">
+        {(remarkRows ?? []).length === 0 ? (
+          <Empty text="No remarks on record for this customer." />
+        ) : (
+          <div className="rounded-xl border border-line bg-surface overflow-hidden shadow-card divide-y divide-line">
+            {(remarkRows ?? []).map((r) => (
+              <div key={r.id} className="px-4 py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm font-medium">{r.user_name}</span>
+                  <span className="eyebrow shrink-0">
+                    {fmtDate(r.created_at)}
+                    {orderFormNo.get(r.mail_order_id) && (
+                      <>
+                        {" · "}
+                        <Link href={`/orders/${r.mail_order_id}`} className="hover:text-teal">
+                          {orderFormNo.get(r.mail_order_id)}
+                        </Link>
+                      </>
+                    )}
+                  </span>
+                </div>
+                <p className="text-sm text-ink-soft mt-1">{r.content}</p>
               </div>
             ))}
           </div>
