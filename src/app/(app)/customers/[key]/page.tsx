@@ -48,29 +48,55 @@ export default async function CustomerDetailPage({
   const refundOrders = customerOrders.filter((o) => o.refund_status);
   const totalOrdered = customerOrders.reduce((s, o) => s + (o.mail_order_amount ?? 0), 0);
 
+  // Items attached to this customer — aggregate order_items across all their orders.
+  const { data: orderItemRows } = await supabase
+    .from("order_items")
+    .select("*")
+    .in("mail_order_id", orderIds)
+    .order("position");
+
+  const itemMap = new Map<string, { item_number: string; item_name: string | null; size: string | null; color: string | null; qty: number; revenue: number }>();
+  for (const oi of orderItemRows ?? []) {
+    if (!oi.item_number) continue;
+    const existing = itemMap.get(oi.item_number);
+    const lineTotal = oi.line_total ?? (oi.unit_price ?? 0) * (oi.qty ?? 0);
+    if (existing) {
+      existing.qty += oi.qty ?? 0;
+      existing.revenue += lineTotal;
+    } else {
+      itemMap.set(oi.item_number, {
+        item_number: oi.item_number,
+        item_name: oi.item_name,
+        size: oi.size,
+        color: oi.color,
+        qty: oi.qty ?? 0,
+        revenue: lineTotal,
+      });
+    }
+  }
+  const customerItems = [...itemMap.values()].sort((a, b) => b.revenue - a.revenue);
+
   return (
     <div className="w-full max-w-[1800px] mx-auto px-6 py-6">
       <Link href="/customers" className="eyebrow hover:text-ink transition-colors">← Customers</Link>
 
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mt-2 mb-8">
-        <div>
-          <h1 className="font-[family-name:var(--font-display)] text-2xl font-semibold">
-            {first.customer_name || "Unnamed Customer"}
-          </h1>
-          <p className="text-sm text-ink-soft mt-1">
-            {[first.phone, first.email].filter(Boolean).join(" · ") || "No contact info on file"}
-          </p>
-          {(first.address || first.city) && (
-            <p className="text-sm text-ink-faint mt-0.5">
-              {[first.address, first.city, first.state, first.zip].filter(Boolean).join(", ")}
-            </p>
-          )}
+      <h1 className="font-[family-name:var(--font-display)] text-2xl font-semibold mt-2 mb-6">
+        {first.customer_name || "Unnamed Customer"}
+      </h1>
+
+      {/* Customer Details */}
+      <Section title="Customer Details">
+        <div className="rounded-xl border border-line bg-surface shadow-card divide-y divide-line">
+          <DetailRow label="Phone" value={first.phone} mono />
+          <DetailRow label="Email" value={first.email} />
+          <DetailRow label="Address" value={first.address} />
+          <DetailRow label="City" value={first.city} />
+          <DetailRow label="State" value={first.state} />
+          <DetailRow label="Zip" value={first.zip} mono />
+          <DetailRow label="Total Orders" value={String(customerOrders.length)} mono />
+          <DetailRow label="Total Ordered Amount" value={money(totalOrdered)} mono />
         </div>
-        <div className="flex gap-3">
-          <Stat label="Orders" value={customerOrders.length} />
-          <Stat label="Total" value={money(totalOrdered)} />
-        </div>
-      </div>
+      </Section>
 
       {/* Orders */}
       <Section title="Orders">
@@ -94,6 +120,39 @@ export default async function CustomerDetailPage({
             </tbody>
           </table>
         </div>
+      </Section>
+
+      {/* Items */}
+      <Section title="Items">
+        {customerItems.length === 0 ? (
+          <Empty text="No items on record for this customer." />
+        ) : (
+          <div className="rounded-xl border border-line bg-surface overflow-hidden shadow-card">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-line bg-paper/60">
+                  <Th>Item #</Th><Th>Name</Th><Th>Size</Th><Th>Color</Th><Th right>Qty</Th><Th right>Revenue</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {customerItems.map((it) => (
+                  <tr key={it.item_number} className="border-b border-line last:border-0 hover:bg-paper/60">
+                    <Td>
+                      <Link href={`/items/${encodeURIComponent(it.item_number)}`} className="font-mono hover:text-teal">
+                        {it.item_number}
+                      </Link>
+                    </Td>
+                    <Td>{it.item_name || "—"}</Td>
+                    <Td>{it.size || "—"}</Td>
+                    <Td>{it.color || "—"}</Td>
+                    <Td right mono>{it.qty}</Td>
+                    <Td right mono>{money(it.revenue)}</Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Section>
 
       {/* Documents */}
@@ -185,11 +244,11 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function Stat({ label, value }: { label: string; value: number | string }) {
+function DetailRow({ label, value, mono }: { label: string; value: string | null | undefined; mono?: boolean }) {
   return (
-    <div className="rounded-lg border border-line bg-surface px-4 py-2.5 shadow-card">
-      <div className="font-mono text-lg font-semibold">{value}</div>
-      <div className="eyebrow mt-0.5">{label}</div>
+    <div className="flex items-center justify-between px-4 py-3">
+      <span className="text-sm text-ink-soft">{label}</span>
+      <span className={`text-sm font-medium ${mono ? "font-mono" : ""}`}>{value || "—"}</span>
     </div>
   );
 }
