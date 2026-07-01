@@ -3,7 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { ImportButton } from "@/components/ImportButton";
 import { OrdersTable } from "@/components/OrdersTable";
 import { FilterBar } from "@/components/FilterBar";
-import { ORDER_META, ENCASHMENT_META } from "@/lib/format";
+import { Pagination } from "@/components/Pagination";
+import { ORDER_META, ENCASHMENT_META, PAGE_SIZE } from "@/lib/format";
 import type { OrderStatus, EncashmentStatus } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -11,9 +12,10 @@ export const dynamic = "force-dynamic";
 export default async function OrdersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string; encashment?: string; payment?: string }>;
+  searchParams: Promise<{ q?: string; status?: string; encashment?: string; payment?: string; page?: string }>;
 }) {
-  const { q, status, encashment, payment } = await searchParams;
+  const { q, status, encashment, payment, page: pageParam } = await searchParams;
+  const page = Math.max(1, Number(pageParam) || 1);
 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -23,9 +25,8 @@ export default async function OrdersPage({
 
   let query = supabase
     .from("mail_orders")
-    .select("id, form_no, date_received, customer_name, email, phone, payment_method, mail_order_amount, encashment_status, order_status, refund_reaching_on, created_at")
-    .order("created_at", { ascending: false })
-    .limit(200);
+    .select("id, form_no, date_received, customer_name, email, phone, payment_method, mail_order_amount, encashment_status, order_status, refund_reaching_on, created_at", { count: "exact" })
+    .order("created_at", { ascending: false });
 
   if (q && q.trim()) {
     const term = q.trim();
@@ -37,8 +38,11 @@ export default async function OrdersPage({
   if (encashment) query = query.eq("encashment_status", encashment);
   if (payment) query = query.eq("payment_method", payment);
 
-  const { data: orders } = await query;
+  query = query.range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
+
+  const { data: orders, count } = await query;
   const rows = orders ?? [];
+  const total = count ?? 0;
   const canUpload = role === "uploader" || role === "admin";
 
   return (
@@ -93,7 +97,10 @@ export default async function OrdersPage({
           </p>
         </div>
       ) : (
-        <OrdersTable rows={rows} canDelete={canUpload} />
+        <>
+          <OrdersTable rows={rows} canDelete={canUpload} />
+          <Pagination page={page} pageSize={PAGE_SIZE} total={total} params={{ q, status, encashment, payment }} />
+        </>
       )}
     </div>
   );

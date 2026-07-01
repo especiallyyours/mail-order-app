@@ -22,34 +22,48 @@ export default async function Dashboard() {
     .from("profiles").select("role, full_name").eq("id", user!.id).single();
   const role = profile?.role ?? "uploader";
 
+  // Recent-data window — deliberately capped, feeds the activity chart, recent
+  // orders list, needs-attention, and recent-activity feed (all "recent", not totals).
   const { data: orders } = await supabase
     .from("mail_orders")
     .select("id, form_no, date_received, customer_name, email, payment_method, mail_order_amount, encashment_status, order_status, refund_reaching_on, created_at")
     .order("created_at", { ascending: false })
     .limit(200);
 
-  const { data: customerRows } = await supabase
-    .from("mail_orders")
-    .select("customer_name, email");
-
   const rows = orders ?? [];
 
   const startOfMonth = new Date();
   startOfMonth.setDate(1);
   startOfMonth.setHours(0, 0, 0, 0);
-  const newThisMonth = rows.filter(r => new Date(r.created_at) >= startOfMonth).length;
 
-  const pending   = rows.filter(r => r.order_status === "pending").length;
-  const needsEnc  = rows.filter(r => r.encashment_status === "pending").length;
-  const completed = rows.filter(r => r.order_status === "completed").length;
+  // Stat-row numbers are true totals, not scoped to the 200-row window above.
+  const [
+    { count: totalOrders },
+    { count: newThisMonthCount },
+    { count: pendingCount },
+    { count: needsEncCount },
+    { count: completedCount },
+    { count: customerCount },
+  ] = await Promise.all([
+    supabase.from("mail_orders").select("*", { count: "exact", head: true }),
+    supabase.from("mail_orders").select("*", { count: "exact", head: true }).gte("created_at", startOfMonth.toISOString()),
+    supabase.from("mail_orders").select("*", { count: "exact", head: true }).eq("order_status", "pending"),
+    supabase.from("mail_orders").select("*", { count: "exact", head: true }).eq("encashment_status", "pending"),
+    supabase.from("mail_orders").select("*", { count: "exact", head: true }).eq("order_status", "completed"),
+    supabase.from("customer_directory").select("*", { count: "exact", head: true }),
+  ]);
+
+  const total = totalOrders ?? 0;
+  const newThisMonth = newThisMonthCount ?? 0;
+  const pending = pendingCount ?? 0;
+  const needsEnc = needsEncCount ?? 0;
+  const completed = completedCount ?? 0;
   const refundExp = rows
     .filter(r => {
       const d = daysUntil(r.refund_reaching_on);
       return d !== null && d <= 30 && d >= 0;
     })
     .sort((a, b) => (daysUntil(a.refund_reaching_on) ?? 0) - (daysUntil(b.refund_reaching_on) ?? 0));
-
-  const customerKeys = new Set((customerRows ?? []).map(c => (c.email || c.customer_name || "").toLowerCase()).filter(Boolean));
 
   const canUpload = role === "uploader" || role === "admin";
   const recent = rows.slice(0, 8);
@@ -155,7 +169,7 @@ export default async function Dashboard() {
       {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <StatCard
-          label="Total Orders" value={rows.length} href="/orders" icon={ClipboardIcon}
+          label="Total Orders" value={total} href="/orders" icon={ClipboardIcon}
           trend={`+${newThisMonth} this month`} filled
         />
         <StatCard label="Pending" value={pending} href="/orders" icon={ClockIcon} accent="warn" />
@@ -309,7 +323,7 @@ export default async function Dashboard() {
 
               <div className="border-t border-line mt-4 pt-4 flex flex-wrap gap-1.5">
                 <QuickChip href="/items" label="Items" icon={BoxIcon} />
-                <QuickChip href="/customers" label={`Customers (${customerKeys.size})`} icon={UsersIcon} />
+                <QuickChip href="/customers" label={`Customers (${customerCount ?? 0})`} icon={UsersIcon} />
                 <QuickChip href="/documents" label="Documents" icon={FileIcon} />
                 <QuickChip href="/cx" label="CX Queue" icon={HeadsetIcon} />
               </div>

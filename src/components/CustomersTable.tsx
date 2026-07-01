@@ -12,7 +12,7 @@ type Customer = {
   email: string;
   city: string;
   state: string;
-  orders: string[];
+  order_count: number;
 };
 
 export function CustomersTable({ customers, canDelete }: { customers: Customer[]; canDelete: boolean }) {
@@ -32,7 +32,7 @@ export function CustomersTable({ customers, canDelete }: { customers: Customer[]
   }
 
   const targetOrderCount = target
-    ? customers.filter(c => target.includes(c.key)).reduce((sum, c) => sum + c.orders.length, 0)
+    ? customers.filter(c => target.includes(c.key)).reduce((sum, c) => sum + c.order_count, 0)
     : 0;
 
   async function doDelete() {
@@ -102,7 +102,7 @@ export function CustomersTable({ customers, canDelete }: { customers: Customer[]
                 <Td>{c.email}</Td>
                 <Td>{[c.city, c.state].filter(Boolean).join(", ") || "—"}</Td>
                 <Td right>
-                  <span className="font-mono text-teal">{c.orders.length} order{c.orders.length === 1 ? "" : "s"}</span>
+                  <span className="font-mono text-teal">{c.order_count} order{c.order_count === 1 ? "" : "s"}</span>
                 </Td>
                 {canDelete && (
                   <Td right onClick={(e) => e.stopPropagation()}>

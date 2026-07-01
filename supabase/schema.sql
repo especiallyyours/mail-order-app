@@ -338,6 +338,27 @@ create policy scans_read  on storage.objects for select to authenticated using (
 create policy scans_write on storage.objects for insert to authenticated with check (bucket_id = 'scans');
 
 -- ---------------------------------------------------------------------------
+-- 13. customer_directory — read-only view grouping mail_orders by customer
+-- (email/name), so the Customers page can filter/paginate/count at the DB
+-- level instead of loading every order into memory. The original `customers`
+-- table above is unused/legacy — left in place, not written to.
+-- ---------------------------------------------------------------------------
+create or replace view public.customer_directory as
+select
+  lower(coalesce(email, customer_name, id::text)) as key,
+  (array_agg(customer_name order by created_at desc))[1] as name,
+  (array_agg(phone order by created_at desc))[1] as phone,
+  (array_agg(email order by created_at desc))[1] as email,
+  (array_agg(city order by created_at desc))[1] as city,
+  (array_agg(state order by created_at desc))[1] as state,
+  count(*) as order_count,
+  max(created_at) as last_order_at
+from public.mail_orders
+group by 1;
+
+grant select on public.customer_directory to authenticated;
+
+-- ---------------------------------------------------------------------------
 -- Done.
 -- After running this, create your first user in Supabase Auth → Users,
 -- then promote them to admin:
