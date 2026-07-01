@@ -28,7 +28,7 @@ export default async function CxQueuePage() {
   });
 
   return (
-    <div className="mx-auto max-w-4xl px-5 py-6">
+    <div className="w-full max-w-[1800px] mx-auto px-6 py-6">
       <p className="eyebrow">CX Team</p>
       <h1 className="font-[family-name:var(--font-display)] text-2xl font-semibold mt-0.5 mb-8">
         Customer Queue

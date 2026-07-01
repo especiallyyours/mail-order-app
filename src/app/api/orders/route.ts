@@ -81,3 +81,27 @@ export async function POST(request: Request) {
 
   return NextResponse.json({ orderId });
 }
+
+export async function DELETE(request: Request) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+
+  const { data: profile } = await supabase
+    .from("profiles").select("role").eq("id", user.id).single();
+  if (profile?.role !== "uploader" && profile?.role !== "admin") {
+    return NextResponse.json({ error: "Only uploaders can delete orders." }, { status: 403 });
+  }
+
+  const body = await request.json() as { ids?: string[] };
+  const ids = (body.ids ?? []).filter(Boolean);
+  if (ids.length === 0) {
+    return NextResponse.json({ error: "No orders selected." }, { status: 400 });
+  }
+
+  const admin = createAdminClient();
+  const { error } = await admin.from("mail_orders").delete().in("id", ids);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  return NextResponse.json({ deleted: ids.length });
+}

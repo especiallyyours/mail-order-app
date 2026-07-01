@@ -31,7 +31,7 @@ export default async function FinancePage() {
     .reduce((sum, r) => sum + (r.refund_amount ?? 0), 0);
 
   return (
-    <div className="mx-auto max-w-5xl px-5 py-6">
+    <div className="w-full max-w-[1800px] mx-auto px-6 py-6">
       <p className="eyebrow">Money</p>
       <h1 className="font-[family-name:var(--font-display)] text-2xl font-semibold mt-0.5 mb-6">Finance</h1>
 
