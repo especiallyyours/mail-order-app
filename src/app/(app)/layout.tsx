@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { ROLE_LABELS, daysUntil } from "@/lib/format";
 import type { UserRole } from "@/lib/types";
 import { AppShell } from "@/components/shell/AppShell";
+import type { ActionItem } from "@/components/shell/Header";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
@@ -20,23 +21,73 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const role = (profile?.role ?? "uploader") as UserRole;
   const isAdmin = role === "admin";
 
-  const { data: refundRows } = await supabase
-    .from("mail_orders")
-    .select("id, form_no, customer_name, refund_reaching_on")
-    .not("refund_reaching_on", "is", null)
-    .order("refund_reaching_on");
+  // "What's waiting on you" — a role-aware action queue, always reflecting
+  // current state (no read/unread tracking): each step in the workflow
+  // notifies whichever role handles the next step, purely by querying the
+  // same status fields the order-detail gates already use.
+  const actionItems: ActionItem[] = [];
 
-  const refundAlerts = (refundRows ?? []).filter((r) => {
-    const d = daysUntil(r.refund_reaching_on);
-    return d !== null && d <= 30 && d >= 0;
-  }).slice(0, 8);
+  const showApproverQueue = role === "check_encashment_approver" || isAdmin;
+  const showOrderManagerQueue = role === "order_manager" || isAdmin;
+  const showCxQueue = role === "cx_agent" || isAdmin;
+
+  if (showApproverQueue) {
+    const { data } = await supabase
+      .from("mail_orders")
+      .select("id, form_no, customer_name")
+      .eq("encashment_status", "pending")
+      .order("created_at", { ascending: false })
+      .limit(8);
+    for (const o of data ?? []) {
+      actionItems.push({ id: o.id, form_no: o.form_no, customer_name: o.customer_name, label: "Awaiting check deposit", sub: "New order saved", color: "bg-marigold" });
+    }
+  }
+
+  if (showOrderManagerQueue) {
+    const { data } = await supabase
+      .from("mail_orders")
+      .select("id, form_no, customer_name")
+      .in("encashment_status", ["deposited", "encashed"])
+      .eq("order_status", "pending")
+      .order("created_at", { ascending: false })
+      .limit(8);
+    for (const o of data ?? []) {
+      actionItems.push({ id: o.id, form_no: o.form_no, customer_name: o.customer_name, label: "Ready to place order", sub: "Deposit cleared", color: "bg-verified" });
+    }
+  }
+
+  if (showCxQueue) {
+    const { data } = await supabase
+      .from("mail_orders")
+      .select("id, form_no, customer_name")
+      .eq("encashment_status", "rejected")
+      .order("created_at", { ascending: false })
+      .limit(8);
+    for (const o of data ?? []) {
+      actionItems.push({ id: o.id, form_no: o.form_no, customer_name: o.customer_name, label: "Check bounced", sub: "Needs contact", color: "bg-postal" });
+    }
+  }
+
+  if (showApproverQueue || showCxQueue) {
+    const { data: refundRows } = await supabase
+      .from("mail_orders")
+      .select("id, form_no, customer_name, refund_reaching_on")
+      .not("refund_reaching_on", "is", null)
+      .order("refund_reaching_on");
+    for (const r of refundRows ?? []) {
+      const d = daysUntil(r.refund_reaching_on);
+      if (d !== null && d <= 30 && d >= 0) {
+        actionItems.push({ id: r.id, form_no: r.form_no, customer_name: r.customer_name, label: "Refund expiring", sub: `${d}d left`, color: "bg-postal" });
+      }
+    }
+  }
 
   return (
     <AppShell
       displayName={displayName}
       roleLabel={ROLE_LABELS[role]}
       isAdmin={isAdmin}
-      refundAlerts={refundAlerts}
+      actionItems={actionItems.slice(0, 20)}
     >
       {children}
     </AppShell>

@@ -3,29 +3,32 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { fmtDate, daysUntil } from "@/lib/format";
 import {
   SearchIcon, BellIcon, ChevronDownIcon, LogOutIcon, SettingsIcon, MenuIcon,
 } from "./icons";
 
-type RefundAlert = {
+// Role-aware "what's waiting on you" queue item — always reflects current
+// state (no read/unread tracking), computed server-side in (app)/layout.tsx.
+export type ActionItem = {
   id: string;
   form_no: string | null;
   customer_name: string | null;
-  refund_reaching_on: string | null;
+  label: string;
+  sub: string;
+  color: string;
 };
 
 export function Header({
   displayName,
   roleLabel,
   isAdmin,
-  refundAlerts,
+  actionItems,
   onMobileMenu,
 }: {
   displayName: string;
   roleLabel: string;
   isAdmin: boolean;
-  refundAlerts: RefundAlert[];
+  actionItems: ActionItem[];
   onMobileMenu?: () => void;
 }) {
   const router = useRouter();
@@ -89,41 +92,42 @@ export function Header({
             aria-label="Notifications"
           >
             <BellIcon className="w-[18px] h-[18px]" />
-            {refundAlerts.length > 0 && (
+            {actionItems.length > 0 && (
               <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-postal" />
             )}
           </button>
           {bellOpen && (
             <div className="absolute right-0 mt-2 w-80 rounded-lg border border-line bg-surface shadow-lift overflow-hidden">
               <div className="px-4 py-3 border-b border-line">
-                <p className="text-sm font-medium">Refunds expiring soon</p>
-                <p className="eyebrow mt-0.5">Within 30 days</p>
+                <p className="text-sm font-medium">Needs your action</p>
+                <p className="eyebrow mt-0.5">{actionItems.length} item{actionItems.length === 1 ? "" : "s"}</p>
               </div>
               <div className="max-h-72 overflow-y-auto">
-                {refundAlerts.length === 0 ? (
+                {actionItems.length === 0 ? (
                   <p className="text-sm text-ink-faint px-4 py-6 text-center">Nothing to flag right now.</p>
                 ) : (
-                  refundAlerts.map((r) => (
+                  actionItems.map((a) => (
                     <Link
-                      key={r.id}
-                      href={`/orders/${r.id}`}
+                      key={`${a.id}-${a.label}`}
+                      href={`/orders/${a.id}`}
                       onClick={() => setBellOpen(false)}
-                      className="block px-4 py-2.5 hover:bg-paper transition-colors border-b border-line last:border-0"
+                      className="flex items-start gap-2.5 px-4 py-2.5 hover:bg-paper transition-colors border-b border-line last:border-0"
                     >
-                      <p className="text-sm font-medium">{r.customer_name || "Unnamed"}</p>
-                      <p className="text-xs text-postal mt-0.5">
-                        {r.form_no ? `${r.form_no} · ` : ""}expires {fmtDate(r.refund_reaching_on)} ({daysUntil(r.refund_reaching_on)}d)
-                      </p>
+                      <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${a.color}`} />
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium truncate">{a.customer_name || a.form_no || "Order"}</p>
+                        <p className="text-xs text-ink-soft mt-0.5">{a.label} · {a.sub}</p>
+                      </div>
                     </Link>
                   ))
                 )}
               </div>
               <Link
-                href="/finance"
+                href="/orders"
                 onClick={() => setBellOpen(false)}
                 className="block text-center text-xs font-medium text-teal px-4 py-2.5 border-t border-line hover:bg-paper transition-colors"
               >
-                View all in Finance →
+                View all orders →
               </Link>
             </div>
           )}

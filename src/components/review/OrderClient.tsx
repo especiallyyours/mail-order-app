@@ -47,6 +47,23 @@ function Field({
   );
 }
 
+// Shared fetch helper for the workflow panels below — each panel owns its
+// own busy/toast/error state so submitting one never visually affects another
+// (previously all four panels shared one `saving` boolean from the parent,
+// so clicking any single panel's button showed "Saving…" on every panel).
+async function updateOrderStatus(
+  orderId: string, type: string, payload: Record<string, unknown>
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const res = await fetch(`/api/orders/${orderId}/status`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ type, payload }),
+  });
+  const data = await res.json();
+  if (!res.ok) return { ok: false, error: data.error ?? "Update failed." };
+  return { ok: true };
+}
+
 function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="rounded-xl border border-line bg-surface p-3.5">
@@ -142,20 +159,6 @@ export function OrderClient({
     setSaving(false);
     if (!res.ok) { setErr(data.error); return; }
     setToast("Saved."); router.refresh();
-  }
-
-  // ── status update helper ────────────────────────────────────────────────
-  async function postStatus(type: string, payload: Record<string, unknown>) {
-    setSaving(true); setErr(null); setToast(null);
-    const res = await fetch(`/api/orders/${order.id}/status`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type, payload }),
-    });
-    const data = await res.json();
-    setSaving(false);
-    if (!res.ok) { setErr(data.error); return; }
-    setToast("Updated."); router.refresh();
   }
 
   // ── items helpers ────────────────────────────────────────────────────────
@@ -421,33 +424,19 @@ export function OrderClient({
         {/* ── SECTION B: Workflow (role-gated) ─────────────────────────── */}
 
         {/* Check/Encashment Approver panel */}
-        {isApprover && (
-          <EncashmentPanel
-            order={order}
-            onUpdate={(payload) => postStatus("encashment", payload)}
-            saving={saving}
-          />
-        )}
+        {isApprover && <EncashmentPanel order={order} />}
+
+        {/* Order Status — visible to every role; only order_manager/admin can
+            edit it, and only once Check Deposit Status is cleared */}
+        <OrderStatusPanel order={order} canEdit={isOrderManager} encClear={encClear} />
 
         {/* Refund panel (approver) */}
         {isApprover && (
-          <RefundPanel
-            order={order}
-            mismatch={mismatch}
-            mismatchDiff={mismatchDiff}
-            onUpdate={(payload) => postStatus("refund", payload)}
-            saving={saving}
-          />
+          <RefundPanel order={order} mismatch={mismatch} mismatchDiff={mismatchDiff} />
         )}
 
         {/* Order Manager panel */}
-        {isOrderManager && encClear && (
-          <ShopifyPanel
-            order={order}
-            onUpdate={(payload) => postStatus("shopify", payload)}
-            saving={saving}
-          />
-        )}
+        {isOrderManager && encClear && <ShopifyPanel order={order} />}
         {isOrderManager && !encClear && (
           <div className="rounded-xl border border-line bg-surface p-4">
             <h2 className="font-[family-name:var(--font-display)] font-semibold mb-2">Order Placement</h2>
@@ -458,9 +447,7 @@ export function OrderClient({
         )}
 
         {/* CX panel */}
-        {isCx && (
-          <CxPanel orderId={order.id} saving={saving} setSaving={setSaving} setToast={setToast} setErr={setErr} />
-        )}
+        {isCx && <CxPanel orderId={order.id} />}
 
         {/* Remarks — visible to all */}
         <Section title="Remarks">
@@ -474,21 +461,27 @@ export function OrderClient({
 
 // ─── sub-panels ─────────────────────────────────────────────────────────────
 
-function EncashmentPanel({
-  order, onUpdate, saving,
-}: {
-  order: MailOrderRow;
-  onUpdate: (p: Record<string, unknown>) => void;
-  saving: boolean;
-}) {
+function EncashmentPanel({ order }: { order: MailOrderRow }) {
+  const router = useRouter();
   const [status, setStatus] = useState<EncashmentStatus>(order.encashment_status as EncashmentStatus);
   const [deposited, setDeposited] = useState(order.date_deposited ?? "");
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
 
   const opts: { value: EncashmentStatus; label: string }[] = [
     { value: "pending",   label: "Pending" },
     { value: "deposited", label: "Deposited" },
     { value: "rejected",  label: "Bounced" },
   ];
+
+  async function submit() {
+    setBusy(true); setErr(null); setToast(null);
+    const result = await updateOrderStatus(order.id, "encashment", { encashment_status: status, date_deposited: deposited || null });
+    setBusy(false);
+    if (!result.ok) { setErr(result.error); return; }
+    setToast("Updated."); router.refresh();
+  }
 
   return (
     <Section title="Check Deposit Status">
@@ -508,15 +501,84 @@ function EncashmentPanel({
           <input type="date" value={deposited} onChange={e => setDeposited(e.target.value)}
             className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal" />
         </label>
-        <div className="col-span-2">
+        <div className="col-span-2 flex items-center gap-3">
           <button
-            onClick={() => onUpdate({ encashment_status: status, date_deposited: deposited || null })}
-            disabled={saving}
+            onClick={submit}
+            disabled={busy}
             className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
           >
-            {saving && <Spinner />}
-            {saving ? "Saving…" : "Update Check Deposit Status"}
+            {busy && <Spinner />}
+            {busy ? "Saving…" : "Update Check Deposit Status"}
           </button>
+          {toast && <span className="text-sm text-verified">{toast}</span>}
+          {err && <span className="text-sm text-postal">{err}</span>}
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+function OrderStatusPanel({
+  order, canEdit, encClear,
+}: {
+  order: MailOrderRow;
+  canEdit: boolean;
+  encClear: boolean;
+}) {
+  const router = useRouter();
+  const [status, setStatus] = useState<OrderStatus>(order.order_status);
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const opts: { value: OrderStatus; label: string }[] = [
+    { value: "pending",   label: "Pending" },
+    { value: "ordered",   label: "Order Placed" },
+    { value: "completed", label: "Completed" },
+  ];
+
+  const editable = canEdit && encClear;
+
+  async function submit() {
+    setBusy(true); setErr(null); setToast(null);
+    const result = await updateOrderStatus(order.id, "order", { order_status: status });
+    setBusy(false);
+    if (!result.ok) { setErr(result.error); return; }
+    setToast("Updated."); router.refresh();
+  }
+
+  return (
+    <Section title="Order Status">
+      <div className="grid grid-cols-2 gap-2.5">
+        <div className="col-span-2">
+          <span className="eyebrow block mb-1">Status</span>
+          <select
+            value={status}
+            onChange={e => setStatus(e.target.value as OrderStatus)}
+            disabled={!editable}
+            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            {opts.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </div>
+        {!editable && (
+          <p className="col-span-2 text-xs text-ink-faint">
+            {!encClear
+              ? "Locked until Check Deposit Status is Deposited."
+              : "Only the Order Manager can update this."}
+          </p>
+        )}
+        <div className="col-span-2 flex items-center gap-3">
+          <button
+            onClick={submit}
+            disabled={!editable || busy}
+            className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
+          >
+            {busy && <Spinner />}
+            {busy ? "Saving…" : "Update Order Status"}
+          </button>
+          {toast && <span className="text-sm text-verified">{toast}</span>}
+          {err && <span className="text-sm text-postal">{err}</span>}
         </div>
       </div>
     </Section>
@@ -524,19 +586,32 @@ function EncashmentPanel({
 }
 
 function RefundPanel({
-  order, mismatch, mismatchDiff, onUpdate, saving,
+  order, mismatch, mismatchDiff,
 }: {
   order: MailOrderRow;
   mismatch: "overpayment" | "underpayment" | null;
   mismatchDiff: number;
-  onUpdate: (p: Record<string, unknown>) => void;
-  saving: boolean;
 }) {
+  const router = useRouter();
   const [amount, setAmount]         = useState(order.refund_amount != null ? String(order.refund_amount) : mismatch === "overpayment" ? String(mismatchDiff) : "");
   const [confirmation, setConf]     = useState(order.refund_confirmation ?? "");
   const [status, setStatus]         = useState<RefundStatus>(order.refund_status ?? "pending");
   const [issued, setIssued]         = useState(order.date_refund_issued ?? "");
   const [reaching, setReaching]     = useState(order.refund_reaching_on ?? "");
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function submit() {
+    setBusy(true); setErr(null); setToast(null);
+    const result = await updateOrderStatus(order.id, "refund", {
+      refund_amount: parseNum(amount), refund_confirmation: confirmation || null,
+      refund_status: status, date_refund_issued: issued || null, refund_reaching_on: reaching || null,
+    });
+    setBusy(false);
+    if (!result.ok) { setErr(result.error); return; }
+    setToast("Updated."); router.refresh();
+  }
 
   const refundOpts: { value: RefundStatus; label: string }[] = [
     { value: "pending",             label: "Pending" },
@@ -576,29 +651,37 @@ function RefundPanel({
           <input type="date" value={reaching} onChange={e => setReaching(e.target.value)}
             className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal" />
         </label>
-        <div className="col-span-2">
+        <div className="col-span-2 flex items-center gap-3">
           <button
-            onClick={() => onUpdate({ refund_amount: parseNum(amount), refund_confirmation: confirmation || null, refund_status: status, date_refund_issued: issued || null, refund_reaching_on: reaching || null })}
-            disabled={saving}
+            onClick={submit}
+            disabled={busy}
             className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
           >
-            {saving && <Spinner />}
-            {saving ? "Saving…" : "Update Refund"}
+            {busy && <Spinner />}
+            {busy ? "Saving…" : "Update Refund"}
           </button>
+          {toast && <span className="text-sm text-verified">{toast}</span>}
+          {err && <span className="text-sm text-postal">{err}</span>}
         </div>
       </div>
     </Section>
   );
 }
 
-function ShopifyPanel({
-  order, onUpdate, saving,
-}: {
-  order: MailOrderRow;
-  onUpdate: (p: Record<string, unknown>) => void;
-  saving: boolean;
-}) {
+function ShopifyPanel({ order }: { order: MailOrderRow }) {
+  const router = useRouter();
   const [orderId, setOrderId] = useState(order.shopify_order_number ?? "");
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function submit() {
+    setBusy(true); setErr(null); setToast(null);
+    const result = await updateOrderStatus(order.id, "shopify", { shopify_order_number: orderId || null });
+    setBusy(false);
+    if (!result.ok) { setErr(result.error); return; }
+    setToast("Updated."); router.refresh();
+  }
 
   return (
     <Section title="Order Placement">
@@ -606,33 +689,30 @@ function ShopifyPanel({
         <div className="col-span-2">
           <Field label="Order ID" value={orderId} onChange={setOrderId} mono placeholder="Paste the Shopify order ID" />
         </div>
-        <div className="col-span-2">
+        <div className="col-span-2 flex items-center gap-3">
           <button
-            onClick={() => onUpdate({ shopify_order_number: orderId || null })}
-            disabled={saving || !orderId.trim()}
+            onClick={submit}
+            disabled={busy || !orderId.trim()}
             className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
           >
-            {saving && <Spinner />}
-            {saving ? "Saving…" : "Mark Order Placed"}
+            {busy && <Spinner />}
+            {busy ? "Saving…" : "Mark Order Placed"}
           </button>
+          {toast && <span className="text-sm text-verified">{toast}</span>}
+          {err && <span className="text-sm text-postal">{err}</span>}
         </div>
       </div>
     </Section>
   );
 }
 
-function CxPanel({
-  orderId, saving, setSaving, setToast, setErr,
-}: {
-  orderId: string;
-  saving: boolean;
-  setSaving: (v: boolean) => void;
-  setToast: (v: string | null) => void;
-  setErr: (v: string | null) => void;
-}) {
+function CxPanel({ orderId }: { orderId: string }) {
+  const router = useRouter();
   const [status, setStatus] = useState<CxStatus>("contacted_awaiting_response");
   const [notes, setNotes]   = useState("");
-  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
 
   const opts: { value: CxStatus; label: string }[] = [
     { value: "contacted_awaiting_response", label: "Contacted — Awaiting Response" },
@@ -643,14 +723,14 @@ function CxPanel({
   ];
 
   async function submit() {
-    setSaving(true); setErr(null); setToast(null);
+    setBusy(true); setErr(null); setToast(null);
     const res = await fetch(`/api/orders/${orderId}/cx`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status, notes }),
     });
     const data = await res.json();
-    setSaving(false);
+    setBusy(false);
     if (!res.ok) { setErr(data.error); return; }
     setToast("Communication logged."); setNotes(""); router.refresh();
   }
@@ -675,14 +755,18 @@ function CxPanel({
             className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal resize-none"
           />
         </div>
-        <button
-          onClick={submit}
-          disabled={saving}
-          className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
-        >
-          {saving && <Spinner />}
-          {saving ? "Logging…" : "Log Communication"}
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={submit}
+            disabled={busy}
+            className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
+          >
+            {busy && <Spinner />}
+            {busy ? "Logging…" : "Log Communication"}
+          </button>
+          {toast && <span className="text-sm text-verified">{toast}</span>}
+          {err && <span className="text-sm text-postal">{err}</span>}
+        </div>
       </div>
     </Section>
   );
