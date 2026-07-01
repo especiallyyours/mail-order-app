@@ -2,7 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { CustomersTable } from "@/components/CustomersTable";
 import { FilterBar } from "@/components/FilterBar";
 import { Pagination } from "@/components/Pagination";
-import { PAGE_SIZE } from "@/lib/format";
+import { PAGE_SIZE, hasRole } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -18,8 +18,8 @@ export default async function CustomersPage({
   const { data: { user } } = await supabase.auth.getUser();
   const { data: profile } = await supabase
     .from("profiles").select("role").eq("id", user!.id).single();
-  const role = profile?.role ?? "uploader";
-  const canDelete = role === "uploader" || role === "admin";
+  const roles = profile?.role ?? ["uploader"];
+  const canDelete = hasRole(roles, "uploader");
 
   // Distinct state options — a separate, unfiltered query over the (already
   // deduped-per-customer) view so the dropdown doesn't shrink to the current page.

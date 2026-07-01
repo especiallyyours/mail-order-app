@@ -86,3 +86,11 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   cx_agent:                    "CX Agent",
   admin:                       "Admin",
 };
+
+// A person can hold more than one role. `admin` always has universal access,
+// regardless of what else is in their role list (same as pre-multi-role behavior).
+export function hasRole(userRoles: UserRole[] | null | undefined, ...wanted: UserRole[]): boolean {
+  if (!userRoles || userRoles.length === 0) return false;
+  if (userRoles.includes("admin")) return true;
+  return wanted.some(r => userRoles.includes(r));
+}

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { ROLE_LABELS, daysUntil } from "@/lib/format";
+import { ROLE_LABELS, daysUntil, hasRole } from "@/lib/format";
 import type { UserRole } from "@/lib/types";
 import { AppShell } from "@/components/shell/AppShell";
 import type { ActionItem } from "@/components/shell/Header";
@@ -18,8 +18,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     .from("profiles").select("full_name, role").eq("id", user.id).single();
 
   const displayName = profile?.full_name ?? user.email ?? "Staff";
-  const role = (profile?.role ?? "uploader") as UserRole;
-  const isAdmin = role === "admin";
+  const roles = (profile?.role ?? ["uploader"]) as UserRole[];
+  const isAdmin = hasRole(roles, "admin");
+  // roleLabel shows every role a person holds, e.g. "Order Manager, Uploader"
+  const roleLabel = roles.map(r => ROLE_LABELS[r]).join(", ");
 
   // "What's waiting on you" — a role-aware action queue, always reflecting
   // current state (no read/unread tracking): each step in the workflow
@@ -27,9 +29,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // same status fields the order-detail gates already use.
   const actionItems: ActionItem[] = [];
 
-  const showApproverQueue = role === "check_encashment_approver" || isAdmin;
-  const showOrderManagerQueue = role === "order_manager" || isAdmin;
-  const showCxQueue = role === "cx_agent" || isAdmin;
+  const showApproverQueue = hasRole(roles, "check_encashment_approver");
+  const showOrderManagerQueue = hasRole(roles, "order_manager");
+  const showCxQueue = hasRole(roles, "cx_agent");
 
   if (showApproverQueue) {
     const { data } = await supabase
@@ -85,7 +87,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <AppShell
       displayName={displayName}
-      roleLabel={ROLE_LABELS[role]}
+      roleLabel={roleLabel}
       isAdmin={isAdmin}
       actionItems={actionItems.slice(0, 20)}
     >

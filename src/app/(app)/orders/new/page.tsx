@@ -2,6 +2,7 @@ import { Uploader } from "@/components/Uploader";
 import { ImportButton } from "@/components/ImportButton";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { hasRole } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -10,8 +11,8 @@ export default async function NewOrderPage() {
   const { data: { user } } = await supabase.auth.getUser();
   const { data: profile } = await supabase
     .from("profiles").select("role").eq("id", user!.id).single();
-  const role = profile?.role ?? "uploader";
-  const canUpload = role === "uploader" || role === "admin";
+  const roles = profile?.role ?? ["uploader"];
+  const canUpload = hasRole(roles, "uploader");
 
   return (
     <div className="mx-auto max-w-xl px-5 py-8">

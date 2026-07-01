@@ -4,7 +4,7 @@ import { ImportButton } from "@/components/ImportButton";
 import { OrdersTable } from "@/components/OrdersTable";
 import { FilterBar } from "@/components/FilterBar";
 import { Pagination } from "@/components/Pagination";
-import { ORDER_META, ENCASHMENT_META, PAGE_SIZE } from "@/lib/format";
+import { ORDER_META, ENCASHMENT_META, PAGE_SIZE, hasRole } from "@/lib/format";
 import type { OrderStatus, EncashmentStatus } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +21,7 @@ export default async function OrdersPage({
   const { data: { user } } = await supabase.auth.getUser();
   const { data: profile } = await supabase
     .from("profiles").select("role").eq("id", user!.id).single();
-  const role = profile?.role ?? "uploader";
+  const roles = profile?.role ?? ["uploader"];
 
   let query = supabase
     .from("mail_orders")
@@ -43,7 +43,7 @@ export default async function OrdersPage({
   const { data: orders, count } = await query;
   const rows = orders ?? [];
   const total = count ?? 0;
-  const canUpload = role === "uploader" || role === "admin";
+  const canUpload = hasRole(roles, "uploader");
 
   return (
     <div className="w-full max-w-[1800px] mx-auto px-6 py-6">

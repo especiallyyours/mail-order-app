@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { hasRole } from "@/lib/format";
 import type { EncashmentStatus, OrderStatus } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -19,7 +20,7 @@ export async function POST(
 
   const { data: profile } = await supabase
     .from("profiles").select("role").eq("id", user.id).single();
-  const role = profile?.role ?? "uploader";
+  const roles = profile?.role ?? ["uploader"];
 
   const body = await request.json() as {
     type: "encashment" | "order" | "shopify" | "refund";
@@ -36,7 +37,7 @@ export async function POST(
 
   // --- Encashment status update (check_encashment_approver + admin) ---
   if (body.type === "encashment") {
-    if (role !== "check_encashment_approver" && role !== "admin") {
+    if (!hasRole(roles, "check_encashment_approver")) {
       return NextResponse.json({ error: "Not authorised to update encashment status." }, { status: 403 });
     }
     const newStatus = body.payload.encashment_status as EncashmentStatus;
@@ -50,7 +51,7 @@ export async function POST(
 
   // --- Order status update (order_manager + admin) ---
   if (body.type === "order") {
-    if (role !== "order_manager" && role !== "admin") {
+    if (!hasRole(roles, "order_manager")) {
       return NextResponse.json({ error: "Not authorised to update order status." }, { status: 403 });
     }
     const newOrderStatus = body.payload.order_status as OrderStatus;
@@ -70,7 +71,7 @@ export async function POST(
 
   // --- Shopify fields update (order_manager + admin) ---
   if (body.type === "shopify") {
-    if (role !== "order_manager" && role !== "admin") {
+    if (!hasRole(roles, "order_manager")) {
       return NextResponse.json({ error: "Not authorised to update Shopify fields." }, { status: 403 });
     }
     // Same gate as the 'order' type: cannot mark ordered until payment is deposited or encashed.
@@ -91,7 +92,7 @@ export async function POST(
 
   // --- Refund update (check_encashment_approver + admin) ---
   if (body.type === "refund") {
-    if (role !== "check_encashment_approver" && role !== "admin") {
+    if (!hasRole(roles, "check_encashment_approver")) {
       return NextResponse.json({ error: "Not authorised to update refund details." }, { status: 403 });
     }
     updateData = {

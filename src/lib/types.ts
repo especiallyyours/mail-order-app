@@ -42,7 +42,7 @@ export interface Profile {
   id: string;
   full_name: string | null;
   email: string | null;
-  role: UserRole;
+  role: UserRole[];
   created_at: string;
 }
 

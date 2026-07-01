@@ -45,7 +45,7 @@ export async function POST(
     mail_order_id: orderId,
     user_id: user.id,
     user_name: profile?.full_name ?? user.email ?? "Unknown",
-    role: profile?.role ?? "uploader",
+    role: (profile?.role ?? ["uploader"]).join(", "),
     content: body.content.trim(),
   }).select().single();
 

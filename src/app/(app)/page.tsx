@@ -2,7 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { EncashmentBadge, OrderBadge } from "@/components/StatusBadge";
 import { CustomerLink } from "@/components/CustomerLink";
-import { money, fmtDate, timeAgo, daysUntil } from "@/lib/format";
+import { money, fmtDate, timeAgo, daysUntil, hasRole } from "@/lib/format";
 import {
   ClipboardIcon, ClockIcon, FinanceIcon, CheckCircleIcon, ArrowUpRightIcon,
   BoxIcon, UsersIcon, FileIcon, HeadsetIcon,
@@ -20,7 +20,7 @@ export default async function Dashboard() {
   const { data: { user } } = await supabase.auth.getUser();
   const { data: profile } = await supabase
     .from("profiles").select("role, full_name").eq("id", user!.id).single();
-  const role = profile?.role ?? "uploader";
+  const roles = profile?.role ?? ["uploader"];
 
   // Recent-data window — deliberately capped, feeds the activity chart, recent
   // orders list, needs-attention, and recent-activity feed (all "recent", not totals).
@@ -65,7 +65,7 @@ export default async function Dashboard() {
     })
     .sort((a, b) => (daysUntil(a.refund_reaching_on) ?? 0) - (daysUntil(b.refund_reaching_on) ?? 0));
 
-  const canUpload = role === "uploader" || role === "admin";
+  const canUpload = hasRole(roles, "uploader");
   const recent = rows.slice(0, 8);
 
   // Needs attention — merge encashment-pending, refund-expiring, bounced, deduped by id, capped at 6

@@ -92,7 +92,7 @@ create table public.profiles (
   id          uuid primary key references auth.users (id) on delete cascade,
   full_name   text,
   email       text,
-  role        public.user_role not null default 'uploader',
+  role        public.user_role[] not null default array['uploader']::public.user_role[],
   created_at  timestamptz not null default now()
 );
 
@@ -362,5 +362,5 @@ grant select on public.customer_directory to authenticated;
 -- Done.
 -- After running this, create your first user in Supabase Auth → Users,
 -- then promote them to admin:
---   update public.profiles set role = 'admin' where email = 'your@email.com';
+--   update public.profiles set role = array['admin']::public.user_role[] where email = 'your@email.com';
 -- =============================================================================
