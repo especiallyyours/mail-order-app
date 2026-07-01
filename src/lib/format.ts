@@ -6,6 +6,8 @@ import type {
   UserRole,
 } from "./types";
 
+export const PAGE_SIZE = 50;
+
 export function money(v: number | null | undefined): string {
   if (v === null || v === undefined || Number.isNaN(Number(v))) return "—";
   return Number(v).toLocaleString("en-US", { style: "currency", currency: "USD" });

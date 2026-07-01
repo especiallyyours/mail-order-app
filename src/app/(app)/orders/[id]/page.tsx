@@ -33,7 +33,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   }
 
   return (
-    <div className="mx-auto max-w-[1400px] px-4 py-5">
+    <div className="w-full max-w-[1800px] mx-auto px-6 py-5">
       <div className="flex items-center gap-3 mb-5">
         <Link href="/orders" className="eyebrow hover:text-ink transition-colors">← Orders</Link>
         <span className="text-line-strong">/</span>
