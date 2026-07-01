@@ -3,7 +3,7 @@ import { AddItemForm } from "./AddItemForm";
 import { ItemsTable } from "@/components/ItemsTable";
 import { FilterBar } from "@/components/FilterBar";
 import { Pagination } from "@/components/Pagination";
-import { PAGE_SIZE } from "@/lib/format";
+import { PAGE_SIZE, hasRole } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -18,8 +18,8 @@ export default async function ItemsPage({
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   const { data: profile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
-  const role = profile?.role ?? "uploader";
-  const canEdit = role === "uploader" || role === "admin";
+  const roles = profile?.role ?? ["uploader"];
+  const canEdit = hasRole(roles, "uploader");
 
   // Distinct filter options — a separate, unfiltered, bounded query so the
   // dropdowns don't shrink to whatever happens to be on the current page.

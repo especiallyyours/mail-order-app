@@ -9,7 +9,7 @@ import { ItemSearchInput } from "@/components/ItemSearchInput";
 import { HelpTip } from "@/components/HelpTip";
 import { Spinner } from "@/components/Spinner";
 import { EncashmentBadge, OrderBadge, RefundBadge } from "@/components/StatusBadge";
-import { money, fmtDate, daysUntil } from "@/lib/format";
+import { money, fmtDate, daysUntil, hasRole } from "@/lib/format";
 import type {
   UserRole, MailOrderRow, OrderItemRow, PaymentMethod,
   EncashmentStatus, OrderStatus, RefundStatus, CxStatus, ItemRow,
@@ -87,7 +87,7 @@ export function OrderClient({
   order: MailOrderRow;
   orderItems: OrderItemRow[];
   scanUrl: string | null;
-  role: UserRole;
+  role: UserRole[];
   userId: string;
 }) {
   const router = useRouter();
@@ -107,10 +107,10 @@ export function OrderClient({
   const [toast, setToast] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const isUploader      = role === "uploader" || role === "admin";
-  const isApprover      = role === "check_encashment_approver" || role === "admin";
-  const isOrderManager  = role === "order_manager" || role === "admin";
-  const isCx            = role === "cx_agent" || role === "admin";
+  const isUploader      = hasRole(role, "uploader");
+  const isApprover      = hasRole(role, "check_encashment_approver");
+  const isOrderManager  = hasRole(role, "order_manager");
+  const isCx            = hasRole(role, "cx_agent");
 
   function setF<K extends keyof MailOrderRow>(k: K, v: MailOrderRow[K]) {
     setOrder(o => ({ ...o, [k]: v }));

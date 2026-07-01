@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { hasRole } from "@/lib/format";
 
 export const runtime = "nodejs";
 
@@ -23,9 +24,8 @@ export async function POST(
 
   const { data: profile } = await supabase
     .from("profiles").select("role").eq("id", user.id).single();
-  const role = profile?.role ?? "uploader";
 
-  if (role !== "uploader" && role !== "admin") {
+  if (!hasRole(profile?.role, "uploader")) {
     return NextResponse.json({ error: "Only uploaders can edit form data." }, { status: 403 });
   }
 

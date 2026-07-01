@@ -19,7 +19,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   if (!order) notFound();
 
   const { data: profile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
-  const role = (profile?.role ?? "uploader") as UserRole;
+  const role = (profile?.role ?? ["uploader"]) as UserRole[];
 
   const { data: items } = await supabase
     .from("order_items").select("*").eq("mail_order_id", id).order("position");
