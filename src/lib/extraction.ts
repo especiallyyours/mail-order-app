@@ -1,0 +1,103 @@
+import Anthropic from "@anthropic-ai/sdk";
+import type { PaymentMethod } from "@/lib/types";
+
+const MODEL = process.env.EXTRACTION_MODEL || "claude-sonnet-4-6";
+
+export interface ExtractedItem {
+  item_number: string | null;
+  size: string | null;
+  qty: number | null;
+  unit_price: number | null;
+}
+
+export interface ExtractedOrder {
+  date_received: string | null;
+  form_no: string | null;
+  customer_name: string | null;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  zip: string | null;
+  payment_method: PaymentMethod | null;
+  credit_card_last4: string | null;
+  credit_card_expiry: string | null;
+  money_order_number: string | null;
+  cheque_number: string | null;
+  amount_received: number | null;
+  mail_order_amount: number | null;
+  promo_code: string | null;
+  order_items: ExtractedItem[];
+}
+
+const PROMPT = `This is a scanned physical mail order form. Read it carefully and extract every field you can.
+
+Respond with ONLY a single JSON object — no markdown fences, no prose before or after — matching exactly this shape:
+
+{
+  "date_received": string | null,   // ISO format YYYY-MM-DD
+  "form_no": string | null,
+  "customer_name": string | null,
+  "phone": string | null,
+  "email": string | null,
+  "address": string | null,
+  "city": string | null,
+  "state": string | null,
+  "zip": string | null,
+  "payment_method": "credit_card" | "money_order" | "cheque" | null,
+  "credit_card_last4": string | null,
+  "credit_card_expiry": string | null,
+  "money_order_number": string | null,
+  "cheque_number": string | null,
+  "amount_received": number | null,   // amount written on the cheque or money order
+  "mail_order_amount": number | null, // total order amount written on the form
+  "promo_code": string | null,
+  "order_items": [
+    { "item_number": string | null, "size": string | null, "qty": number | null, "unit_price": number | null }
+  ]
+}
+
+Leave a field null if it is not present, blank, or illegible — never guess. Amounts must be plain numbers with no currency symbol or commas. List every line item the customer ordered.`;
+
+function parseJson(text: string): ExtractedOrder | null {
+  const trimmed = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
+  try {
+    return JSON.parse(trimmed) as ExtractedOrder;
+  } catch {
+    return null;
+  }
+}
+
+export async function extractOrderFromScan(bytes: Buffer, mimeType: string): Promise<ExtractedOrder | null> {
+  if (!process.env.ANTHROPIC_API_KEY) return null;
+
+  const data = bytes.toString("base64");
+  const contentBlock: Anthropic.Messages.ContentBlockParam =
+    mimeType === "application/pdf"
+      ? { type: "document", source: { type: "base64", media_type: "application/pdf", data } }
+      : {
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: mimeType === "image/jpg" ? "image/jpeg" : (mimeType as "image/png" | "image/jpeg" | "image/webp"),
+            data,
+          },
+        };
+
+  try {
+    const client = new Anthropic();
+    const response = await client.messages.create({
+      model: MODEL,
+      max_tokens: 4096,
+      messages: [{ role: "user", content: [contentBlock, { type: "text", text: PROMPT }] }],
+    });
+
+    const textBlock = response.content.find((b) => b.type === "text");
+    if (!textBlock || textBlock.type !== "text") return null;
+    return parseJson(textBlock.text);
+  } catch (err) {
+    console.error("extractOrderFromScan failed:", err);
+    return null;
+  }
+}

@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasRole } from "@/lib/format";
+import { extractOrderFromScan } from "@/lib/extraction";
 
 export const runtime = "nodejs";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 const MAX_BYTES = 25 * 1024 * 1024;
 const ALLOWED_MIME = new Set([
@@ -58,6 +59,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: `Upload failed: ${uploadErr.message}` }, { status: 500 });
   }
 
+  const extracted = await extractOrderFromScan(bytes, file.type);
+
   const { error: insertErr } = await admin.from("mail_orders").insert({
     id: orderId,
     uploader_id: user.id,
@@ -67,10 +70,44 @@ export async function POST(request: Request) {
     entry_mode: "manual",
     encashment_status: "pending",
     order_status: "pending",
+    ...(extracted && {
+      date_received: extracted.date_received,
+      form_no: extracted.form_no,
+      customer_name: extracted.customer_name,
+      phone: extracted.phone,
+      email: extracted.email,
+      address: extracted.address,
+      city: extracted.city,
+      state: extracted.state,
+      zip: extracted.zip,
+      payment_method: extracted.payment_method,
+      credit_card_last4: extracted.credit_card_last4,
+      credit_card_expiry: extracted.credit_card_expiry,
+      money_order_number: extracted.money_order_number,
+      cheque_number: extracted.cheque_number,
+      amount_received: extracted.amount_received,
+      mail_order_amount: extracted.mail_order_amount,
+      promo_code: extracted.promo_code,
+    }),
   });
 
   if (insertErr) {
     return NextResponse.json({ error: insertErr.message }, { status: 500 });
+  }
+
+  const extractedItems = (extracted?.order_items ?? []).filter((it) => it.item_number);
+  if (extractedItems.length > 0) {
+    await admin.from("order_items").insert(
+      extractedItems.map((it, i) => ({
+        mail_order_id: orderId,
+        position: i,
+        item_number: it.item_number,
+        size: it.size,
+        qty: it.qty,
+        unit_price: it.unit_price,
+        line_total: it.qty != null && it.unit_price != null ? it.qty * it.unit_price : null,
+      }))
+    );
   }
 
   await admin.from("audit_log").insert({
@@ -80,7 +117,7 @@ export async function POST(request: Request) {
     new_value: file.name,
   });
 
-  return NextResponse.json({ orderId });
+  return NextResponse.json({ orderId, extracted: extracted !== null });
 }
 
 export async function DELETE(request: Request) {
