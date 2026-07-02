@@ -38,7 +38,7 @@ export function ImportButton() {
         disabled={busy}
         className="inline-flex items-center gap-2 rounded-md border border-line-strong px-4 py-2 text-sm font-medium hover:bg-paper disabled:opacity-60 transition-colors"
       >
-        {busy && <Spinner className="w-3.5 h-3.5 border-ink-soft/30 border-t-ink-soft" />}
+        {busy && <Spinner className="w-3.5 h-3.5 text-ink-soft" />}
         {busy ? "Importing…" : "Import Excel"}
       </button>
       <input

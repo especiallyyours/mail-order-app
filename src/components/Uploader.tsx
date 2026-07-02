@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Spinner } from "@/components/Spinner";
 
 export function Uploader() {
   const router = useRouter();
@@ -19,7 +20,7 @@ export function Uploader() {
       const res = await fetch("/api/orders", { method: "POST", body: form });
       const data = await res.json();
       if (!res.ok) { setError(data.error ?? "Upload failed."); return; }
-      router.push(`/orders/${data.orderId}`);
+      router.push(`/orders/${data.orderId}${data.extracted ? "?extracted=1" : ""}`);
     } catch {
       setError("Network error — please try again.");
     } finally {
@@ -52,8 +53,8 @@ export function Uploader() {
         />
         {busy ? (
           <div className="py-2">
-            <div className="mx-auto w-7 h-7 rounded-full border-2 border-teal/30 border-t-teal animate-spin" />
-            <p className="mt-2 text-sm text-ink-soft">Uploading…</p>
+            <Spinner className="mx-auto w-7 h-7 text-teal" />
+            <p className="mt-2 text-sm text-ink-soft">Uploading & reading form…</p>
           </div>
         ) : (
           <>
