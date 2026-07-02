@@ -18,6 +18,16 @@ export type ActionItem = {
   color: string;
 };
 
+function groupActionItems(items: ActionItem[]): [string, ActionItem[]][] {
+  const groups = new Map<string, ActionItem[]>();
+  for (const item of items) {
+    const list = groups.get(item.label) ?? [];
+    list.push(item);
+    groups.set(item.label, list);
+  }
+  return [...groups.entries()];
+}
+
 export function Header({
   displayName,
   roleLabel,
@@ -106,19 +116,27 @@ export function Header({
                 {actionItems.length === 0 ? (
                   <p className="text-sm text-ink-faint px-4 py-6 text-center">Nothing to flag right now.</p>
                 ) : (
-                  actionItems.map((a) => (
-                    <Link
-                      key={`${a.id}-${a.label}`}
-                      href={`/orders/${a.id}`}
-                      onClick={() => setBellOpen(false)}
-                      className="flex items-start gap-2.5 px-4 py-2.5 hover:bg-paper transition-colors border-b border-line last:border-0"
-                    >
-                      <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${a.color}`} />
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium truncate">{a.customer_name || a.form_no || "Order"}</p>
-                        <p className="text-xs text-ink-soft mt-0.5">{a.label} · {a.sub}</p>
+                  groupActionItems(actionItems).map(([label, items]) => (
+                    <div key={label}>
+                      <div className="px-4 pt-2.5 pb-1 flex items-center justify-between">
+                        <span className="text-xs font-semibold text-ink-soft">{label}</span>
+                        <span className="eyebrow">{items.length}</span>
                       </div>
-                    </Link>
+                      {items.map((a) => (
+                        <Link
+                          key={`${a.id}-${a.label}`}
+                          href={`/orders/${a.id}`}
+                          onClick={() => setBellOpen(false)}
+                          className="flex items-start gap-2.5 px-4 py-2.5 hover:bg-paper transition-colors border-b border-line last:border-0"
+                        >
+                          <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${a.color}`} />
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium truncate">{a.customer_name || a.form_no || "Order"}</p>
+                            <p className="text-xs text-ink-soft mt-0.5">{a.sub}</p>
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
                   ))
                 )}
               </div>

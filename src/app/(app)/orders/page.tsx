@@ -78,7 +78,7 @@ export default async function OrdersPage({
         searchPlaceholder="Search form no, customer, phone, email…"
         filters={[
           { key: "status", label: "Order Status", options: (Object.keys(ORDER_META) as OrderStatus[]).map(k => ({ value: k, label: ORDER_META[k].label })) },
-          { key: "encashment", label: "Check Deposit", options: (Object.keys(ENCASHMENT_META) as EncashmentStatus[]).map(k => ({ value: k, label: ENCASHMENT_META[k].label })) },
+          { key: "encashment", label: "Cheque Deposit", options: (Object.keys(ENCASHMENT_META) as EncashmentStatus[]).map(k => ({ value: k, label: ENCASHMENT_META[k].label })) },
           { key: "payment", label: "Payment", options: [
             { value: "credit_card", label: "Card" },
             { value: "money_order", label: "Money Order" },

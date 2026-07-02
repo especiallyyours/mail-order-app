@@ -9,7 +9,7 @@ import { ItemSearchInput } from "@/components/ItemSearchInput";
 import { HelpTip } from "@/components/HelpTip";
 import { Spinner } from "@/components/Spinner";
 import { EncashmentBadge, OrderBadge, RefundBadge } from "@/components/StatusBadge";
-import { money, fmtDate, daysUntil, hasRole } from "@/lib/format";
+import { money, fmtDate, daysUntil, hasRole, nextStepLabel } from "@/lib/format";
 import type {
   UserRole, MailOrderRow, OrderItemRow, PaymentMethod,
   EncashmentStatus, OrderStatus, RefundStatus, CxStatus, ItemRow,
@@ -235,7 +235,7 @@ export function OrderClient({
         <Section title="Status">
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <span className="eyebrow block mb-1.5">Check Deposit Status</span>
+              <span className="eyebrow block mb-1.5">Cheque Deposit Status</span>
               <EncashmentBadge status={order.encashment_status as EncashmentStatus} />
             </div>
             <div>
@@ -249,27 +249,12 @@ export function OrderClient({
               </div>
             )}
           </div>
+          {nextStepLabel(order) && (
+            <p className="text-xs text-ink-soft mt-2.5 pt-2.5 border-t border-line">
+              <span className="font-medium">Next:</span> {nextStepLabel(order)}
+            </p>
+          )}
         </Section>
-
-        {/* Mismatch banner */}
-        {mismatch === "overpayment" && (
-          <div className="rounded-lg border border-marigold/40 bg-marigold-tint px-4 py-3">
-            <p className="text-sm font-medium text-marigold">Overpayment — Refund Due</p>
-            <p className="text-sm text-[#7a4a08] mt-0.5">
-              Payment received ({money(paymentAmount)}) exceeds order total ({money(orderAmt)}).
-              Refund of <strong>{money(mismatchDiff)}</strong> to be issued to customer.
-            </p>
-          </div>
-        )}
-        {mismatch === "underpayment" && (
-          <div className="rounded-lg border border-postal/40 bg-postal-tint px-4 py-3">
-            <p className="text-sm font-medium text-postal">Underpayment — Action Required</p>
-            <p className="text-sm text-[#7a1c0c] mt-0.5">
-              Payment received ({money(paymentAmount)}) is less than order total ({money(orderAmt)}).
-              Customer owes <strong>{money(mismatchDiff)}</strong> before order can proceed.
-            </p>
-          </div>
-        )}
 
         {/* Refund expiry warning */}
         {refundExpiry !== null && refundExpiry <= 30 && refundExpiry >= 0 && (
@@ -364,6 +349,26 @@ export function OrderClient({
           </div>
         </Section>
 
+        {/* Mismatch banner — sits right under Payment since it's about the two amounts there */}
+        {mismatch === "overpayment" && (
+          <div className="rounded-lg border border-marigold/40 bg-marigold-tint px-4 py-3">
+            <p className="text-sm font-medium text-marigold">Overpayment — Refund Due</p>
+            <p className="text-sm text-[#7a4a08] mt-0.5">
+              Payment received ({money(paymentAmount)}) exceeds order total ({money(orderAmt)}).
+              Refund of <strong>{money(mismatchDiff)}</strong> to be issued to customer.
+            </p>
+          </div>
+        )}
+        {mismatch === "underpayment" && (
+          <div className="rounded-lg border border-postal/40 bg-postal-tint px-4 py-3">
+            <p className="text-sm font-medium text-postal">Underpayment — Action Required</p>
+            <p className="text-sm text-[#7a1c0c] mt-0.5">
+              Payment received ({money(paymentAmount)}) is less than order total ({money(orderAmt)}).
+              Customer owes <strong>{money(mismatchDiff)}</strong> before order can proceed.
+            </p>
+          </div>
+        )}
+
         {/* Items */}
         <Section title="Items Requested">
           <div className="space-y-2">
@@ -427,7 +432,7 @@ export function OrderClient({
         {isApprover && <EncashmentPanel order={order} />}
 
         {/* Order Status — visible to every role; only order_manager/admin can
-            edit it, and only once Check Deposit Status is cleared */}
+            edit it, and only once Cheque Deposit Status is cleared */}
         <OrderStatusPanel order={order} canEdit={isOrderManager} encClear={encClear} />
 
         {/* Refund panel (approver) */}
@@ -441,7 +446,7 @@ export function OrderClient({
           <div className="rounded-xl border border-line bg-surface p-4">
             <h2 className="font-[family-name:var(--font-display)] font-semibold mb-2">Order Placement</h2>
             <p className="text-sm text-ink-soft">
-              Awaiting payment confirmation. Once Check Deposit Status is set to Deposited, you can place the order and record the Order ID here.
+              Awaiting payment confirmation. Once Cheque Deposit Status is set to Deposited, you can place the order and record the Order ID here.
             </p>
           </div>
         )}
@@ -484,7 +489,7 @@ function EncashmentPanel({ order }: { order: MailOrderRow }) {
   }
 
   return (
-    <Section title="Check Deposit Status">
+    <Section title="Cheque Deposit Status">
       <div className="grid grid-cols-2 gap-2.5">
         <div className="col-span-2">
           <span className="eyebrow block mb-1">Status</span>
@@ -508,7 +513,7 @@ function EncashmentPanel({ order }: { order: MailOrderRow }) {
             className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
           >
             {busy && <Spinner />}
-            {busy ? "Saving…" : "Update Check Deposit Status"}
+            {busy ? "Saving…" : "Update Cheque Deposit Status"}
           </button>
           {toast && <span className="text-sm text-verified">{toast}</span>}
           {err && <span className="text-sm text-postal">{err}</span>}
@@ -564,7 +569,7 @@ function OrderStatusPanel({
         {!editable && (
           <p className="col-span-2 text-xs text-ink-faint">
             {!encClear
-              ? "Locked until Check Deposit Status is Deposited."
+              ? "Locked until Cheque Deposit Status is Deposited."
               : "Only the Order Manager can update this."}
           </p>
         )}

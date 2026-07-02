@@ -45,7 +45,7 @@ export default async function DocumentsPage() {
     <div className="w-full max-w-[1800px] mx-auto px-6 py-6">
       <p className="eyebrow">Files</p>
       <h1 className="font-[family-name:var(--font-display)] text-2xl font-semibold mt-0.5 mb-1">Documents</h1>
-      <p className="text-sm text-ink-soft mb-6">Every scanned order form and check uploaded into the system.</p>
+      <p className="text-sm text-ink-soft mb-6">Every scanned order form and cheque uploaded into the system.</p>
 
       {withUrls.length === 0 ? (
         <div className="rounded-xl border border-dashed border-line-strong bg-surface p-12 text-center">

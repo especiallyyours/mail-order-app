@@ -22,8 +22,17 @@ type Row = {
   refund_reaching_on: string | null;
 };
 
-export function OrdersTable({ rows, canDelete }: { rows: Row[]; canDelete: boolean }) {
+export function OrdersTable({ rows: initialRows, canDelete }: { rows: Row[]; canDelete: boolean }) {
   const router = useRouter();
+  // Local copy so a delete removes the row instantly instead of waiting on
+  // router.refresh() to re-run the whole page's server queries. Re-synced
+  // whenever the server sends new rows (pagination, filters, that refresh).
+  const [rows, setRows] = useState(initialRows);
+  const [prevInitialRows, setPrevInitialRows] = useState(initialRows);
+  if (initialRows !== prevInitialRows) {
+    setPrevInitialRows(initialRows);
+    setRows(initialRows);
+  }
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [target, setTarget] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,6 +55,7 @@ export function OrdersTable({ rows, canDelete }: { rows: Row[]; canDelete: boole
       const res = await fetch("/api/orders", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: target }) });
       const data = await res.json();
       if (!res.ok) { setError(data.error ?? "Delete failed."); return; }
+      setRows(prev => prev.filter(r => !target.includes(r.id)));
       setSelected(new Set());
       setTarget(null);
       router.refresh();
@@ -86,7 +96,7 @@ export function OrdersTable({ rows, canDelete }: { rows: Row[]; canDelete: boole
                 <Th>Customer</Th>
                 <Th>Payment</Th>
                 <Th right>Amount</Th>
-                <Th>Check Deposit</Th>
+                <Th>Cheque Deposit</Th>
                 <Th>Order</Th>
                 {canDelete && <Th right>Action</Th>}
               </tr>

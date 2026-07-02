@@ -41,7 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       .order("created_at", { ascending: false })
       .limit(8);
     for (const o of data ?? []) {
-      actionItems.push({ id: o.id, form_no: o.form_no, customer_name: o.customer_name, label: "Awaiting check deposit", sub: "New order saved", color: "bg-marigold" });
+      actionItems.push({ id: o.id, form_no: o.form_no, customer_name: o.customer_name, label: "Awaiting cheque deposit", sub: "New order saved", color: "bg-marigold" });
     }
   }
 
@@ -66,7 +66,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       .order("created_at", { ascending: false })
       .limit(8);
     for (const o of data ?? []) {
-      actionItems.push({ id: o.id, form_no: o.form_no, customer_name: o.customer_name, label: "Check bounced", sub: "Needs contact", color: "bg-postal" });
+      actionItems.push({ id: o.id, form_no: o.form_no, customer_name: o.customer_name, label: "Cheque bounced", sub: "Needs contact", color: "bg-postal" });
     }
   }
 
