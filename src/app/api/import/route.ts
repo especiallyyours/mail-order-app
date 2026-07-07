@@ -45,6 +45,13 @@ interface SkipReason {
   reason: string;
 }
 
+// "Items Requested" is a single cell holding one or more item numbers,
+// comma-separated (e.g. "BLUYLW XL-1, S0139"). No qty/price is encoded —
+// each token becomes one order_items row with just the item number.
+function parseItemTokens(text: string): string[] {
+  return text.split(",").map(t => t.trim()).filter(Boolean);
+}
+
 export async function POST(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -84,6 +91,7 @@ export async function POST(request: Request) {
 
   const inserted: string[] = [];
   const skipped: SkipReason[] = [];
+  const allItemNumbers = new Set<string>();
 
   for (let i = 0; i < rawRows.length; i++) {
     const raw = rawRows[i];
@@ -122,7 +130,9 @@ export async function POST(request: Request) {
       else if (mapped.credit_card_last4) mapped.payment_method = "credit_card";
     }
 
-    // items_requested_text is not a DB column — skip it for now (Phase 2 will parse it)
+    // items_requested_text is not a mail_orders column — pull it out to parse
+    // into order_items separately, after the order itself is created.
+    const itemsText = mapped.items_requested_text ? String(mapped.items_requested_text) : null;
     delete mapped.items_requested_text;
 
     const { data: row } = await admin.from("mail_orders").insert({
@@ -136,9 +146,33 @@ export async function POST(request: Request) {
 
     if (row?.id) {
       inserted.push(row.id);
+
+      if (itemsText) {
+        const tokens = parseItemTokens(itemsText);
+        if (tokens.length > 0) {
+          await admin.from("order_items").insert(
+            tokens.map((item_number, position) => ({
+              mail_order_id: row.id,
+              position,
+              item_number,
+            }))
+          );
+          for (const t of tokens) allItemNumbers.add(t);
+        }
+      }
     } else {
       skipped.push({ row: rowNum, reason: "Database insert failed" });
     }
+  }
+
+  // One batched upsert for every item number seen across the whole import,
+  // instead of one call per token — ignoreDuplicates so we never clobber
+  // richer item_name/size/color/last_price data already in the catalog.
+  if (allItemNumbers.size > 0) {
+    await admin.from("items").upsert(
+      [...allItemNumbers].map(item_number => ({ item_number })),
+      { onConflict: "item_number", ignoreDuplicates: true }
+    );
   }
 
   await admin.from("import_batches").update({
