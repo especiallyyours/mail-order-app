@@ -22,6 +22,9 @@ create table if not exists public.import_batches (
 create index if not exists import_batches_imported_at_idx on public.import_batches (imported_at desc);
 
 alter table public.import_batches enable row level security;
+drop policy if exists import_batches_select on public.import_batches;
+drop policy if exists import_batches_insert on public.import_batches;
+drop policy if exists import_batches_update on public.import_batches;
 create policy import_batches_select on public.import_batches for select to authenticated using (true);
 create policy import_batches_insert on public.import_batches for insert to authenticated with check (true);
 create policy import_batches_update on public.import_batches for update to authenticated using (true);
