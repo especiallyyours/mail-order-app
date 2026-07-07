@@ -16,6 +16,7 @@ drop table if exists public.shopify_results  cascade;
 drop table if exists public.line_items       cascade;
 drop table if exists public.extractions      cascade;
 drop table if exists public.mail_orders      cascade;
+drop table if exists public.import_batches   cascade;
 drop table if exists public.items            cascade;
 drop table if exists public.customers        cascade;
 drop table if exists public.catalog_cache    cascade;
@@ -151,6 +152,20 @@ create index customers_name_idx on public.customers (lower(customer_name));
 create index customers_email_idx on public.customers (lower(email));
 
 -- ---------------------------------------------------------------------------
+-- 4b. import_batches — one row per bulk Excel import, so it can be undone
+-- ---------------------------------------------------------------------------
+create table public.import_batches (
+  id            uuid primary key default gen_random_uuid(),
+  filename      text not null,
+  imported_by   uuid references auth.users (id),
+  row_count     int not null default 0,
+  imported_at   timestamptz not null default now(),
+  undone_at     timestamptz,
+  undone_by     uuid references auth.users (id)
+);
+create index import_batches_imported_at_idx on public.import_batches (imported_at desc);
+
+-- ---------------------------------------------------------------------------
 -- 5. mail_orders — one row per mail order (core table)
 -- ---------------------------------------------------------------------------
 create table public.mail_orders (
@@ -162,6 +177,7 @@ create table public.mail_orders (
   original_filename    text,
   mime_type            text,
   entry_mode           public.entry_mode not null default 'manual',
+  import_batch_id      uuid references public.import_batches (id) on delete set null,
 
   -- form fields (filled by uploader from the physical form)
   date_received        date,
@@ -216,6 +232,7 @@ create index mail_orders_encashment_idx  on public.mail_orders (encashment_statu
 create index mail_orders_created_idx     on public.mail_orders (created_at desc);
 create index mail_orders_form_no_idx     on public.mail_orders (form_no);
 create index mail_orders_customer_idx    on public.mail_orders (lower(customer_name));
+create index mail_orders_import_batch_idx on public.mail_orders (import_batch_id);
 
 -- ---------------------------------------------------------------------------
 -- 6. order_items — line items per mail order
@@ -303,11 +320,12 @@ create trigger customers_touch before update on public.customers
 alter table public.profiles    enable row level security;
 alter table public.items       enable row level security;
 alter table public.customers   enable row level security;
-alter table public.mail_orders enable row level security;
-alter table public.order_items enable row level security;
-alter table public.remarks     enable row level security;
-alter table public.cx_log      enable row level security;
-alter table public.audit_log   enable row level security;
+alter table public.mail_orders    enable row level security;
+alter table public.order_items    enable row level security;
+alter table public.remarks        enable row level security;
+alter table public.cx_log         enable row level security;
+alter table public.audit_log      enable row level security;
+alter table public.import_batches enable row level security;
 
 -- profiles: read own, admin reads all
 create policy profiles_select on public.profiles for select to authenticated using (true);
@@ -318,7 +336,7 @@ create policy profiles_update_self on public.profiles for update to authenticate
 do $$
 declare t text;
 begin
-  foreach t in array array['items','customers','mail_orders','order_items','remarks','cx_log','audit_log'] loop
+  foreach t in array array['items','customers','mail_orders','order_items','remarks','cx_log','audit_log','import_batches'] loop
     execute format('create policy %I_select on public.%I for select to authenticated using (true);', t, t);
     execute format('create policy %I_insert on public.%I for insert to authenticated with check (true);', t, t);
     execute format('create policy %I_update on public.%I for update to authenticated using (true);', t, t);

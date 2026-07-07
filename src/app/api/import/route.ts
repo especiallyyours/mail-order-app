@@ -67,6 +67,16 @@ export async function POST(request: Request) {
   }
 
   const admin = createAdminClient();
+
+  const { data: batch, error: batchErr } = await admin
+    .from("import_batches")
+    .insert({ filename: file.name, imported_by: user.id })
+    .select("id")
+    .single();
+  if (batchErr || !batch) {
+    return NextResponse.json({ error: "Failed to start import batch." }, { status: 500 });
+  }
+
   const inserted: string[] = [];
 
   for (const raw of rawRows) {
@@ -96,6 +106,7 @@ export async function POST(request: Request) {
       entry_mode: "imported",
       encashment_status: "pending",
       order_status: "pending",
+      import_batch_id: batch.id,
     }).select("id").single();
 
     if (row?.id) {
@@ -109,5 +120,7 @@ export async function POST(request: Request) {
     }
   }
 
-  return NextResponse.json({ imported: inserted.length, ids: inserted });
+  await admin.from("import_batches").update({ row_count: inserted.length }).eq("id", batch.id);
+
+  return NextResponse.json({ imported: inserted.length, ids: inserted, batchId: batch.id });
 }
