@@ -40,7 +40,7 @@ export function daysUntil(iso: string | null | undefined): number | null {
   return Math.ceil(diff / 86400000);
 }
 
-// Phase 1 only surfaces pending/deposited/rejected in the UI ("Check Deposit
+// Phase 1 only surfaces pending/deposited/rejected in the UI ("Cheque Deposit
 // Status": Pending/Deposited/Bounced) — encashed and on_hold stay valid in
 // the DB enum for forward-compatibility but aren't offered as choices.
 export const ENCASHMENT_META: Record<EncashmentStatus, { label: string; className: string }> = {
@@ -79,9 +79,43 @@ export const REFUND_META: Record<RefundStatus, { label: string; className: strin
   returned_to_company:  { label: "Returned to Company",  className: "bg-line text-ink-soft" },
 };
 
+// Plain-language "what happens next" for the order's current state — shown in
+// OrderClient's Status section so every role viewing an order (not just the
+// person who last acted) understands what's pending and who's responsible.
+// Order of checks matters: most-blocking/most-relevant condition wins.
+export function nextStepLabel(order: {
+  encashment_status: EncashmentStatus;
+  order_status: OrderStatus;
+  refund_status?: RefundStatus | null;
+}): string | null {
+  if (order.order_status === "completed") return null;
+
+  if (order.order_status === "bounced") {
+    return "Needs CX follow-up with the customer.";
+  }
+  if (order.encashment_status === "rejected") {
+    return "Cheque bounced — needs CX follow-up with the customer.";
+  }
+  if (order.encashment_status === "pending") {
+    return "Awaiting cheque deposit confirmation from the Cheque / Encashment Approver.";
+  }
+  if (
+    (order.encashment_status === "deposited" || order.encashment_status === "encashed") &&
+    order.order_status === "pending"
+  ) {
+    return "Ready for the Order Manager to place this order.";
+  }
+  if (order.order_status === "ordered") {
+    return order.refund_status === "pending" || order.refund_status === "issued"
+      ? "Order placed — refund still in progress with the Cheque / Encashment Approver."
+      : "Order placed. Awaiting completion.";
+  }
+  return null;
+}
+
 export const ROLE_LABELS: Record<UserRole, string> = {
   uploader:                    "Uploader",
-  check_encashment_approver:   "Check / Encashment Approver",
+  check_encashment_approver:   "Cheque / Encashment Approver",
   order_manager:               "Order Manager",
   cx_agent:                    "CX Agent",
   admin:                       "Admin",

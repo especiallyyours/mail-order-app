@@ -40,6 +40,18 @@ const COL_MAP: Record<string, string> = {
   "items":               "items_requested_text",
 };
 
+interface SkipReason {
+  row: number;
+  reason: string;
+}
+
+// "Items Requested" is a single cell holding one or more item numbers,
+// comma-separated (e.g. "BLUYLW XL-1, S0139"). No qty/price is encoded —
+// each token becomes one order_items row with just the item number.
+function parseItemTokens(text: string): string[] {
+  return text.split(",").map(t => t.trim()).filter(Boolean);
+}
+
 export async function POST(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -67,9 +79,24 @@ export async function POST(request: Request) {
   }
 
   const admin = createAdminClient();
-  const inserted: string[] = [];
 
-  for (const raw of rawRows) {
+  const { data: batch, error: batchErr } = await admin
+    .from("import_batches")
+    .insert({ filename: file.name, imported_by: user.id })
+    .select("id")
+    .single();
+  if (batchErr || !batch) {
+    return NextResponse.json({ error: "Failed to start import batch." }, { status: 500 });
+  }
+
+  const inserted: string[] = [];
+  const skipped: SkipReason[] = [];
+  const allItemNumbers = new Set<string>();
+
+  for (let i = 0; i < rawRows.length; i++) {
+    const raw = rawRows[i];
+    const rowNum = i + 2; // +1 for header row, +1 for 1-indexing
+
     const mapped: Record<string, unknown> = {};
     for (const [col, val] of Object.entries(raw)) {
       const key = COL_MAP[col.toLowerCase().trim()];
@@ -78,7 +105,14 @@ export async function POST(request: Request) {
       }
     }
 
-    // Normalise payment method
+    // Required: a row with no customer name is treated as blank/junk (e.g.
+    // a trailing empty row in the spreadsheet), not a real order.
+    if (!mapped.customer_name || String(mapped.customer_name).trim() === "") {
+      skipped.push({ row: rowNum, reason: "Missing Customer Name" });
+      continue;
+    }
+
+    // Normalise payment method from an explicit "Payment Method" column if present
     if (mapped.payment_method) {
       const pm = String(mapped.payment_method).toLowerCase().replace(/\s+/g, "_");
       if (pm.includes("credit") || pm.includes("card")) mapped.payment_method = "credit_card";
@@ -86,8 +120,19 @@ export async function POST(request: Request) {
       else if (pm.includes("cheque") || pm.includes("check")) mapped.payment_method = "cheque";
       else delete mapped.payment_method;
     }
+    // Otherwise infer it from whichever payment-specific field actually got
+    // filled in — previously payment_method only ever came from a literal
+    // "Payment Method" column, so it stayed null on every row whose sheet
+    // only had "Cheque #" / "Money Order #" / "Credit Card" columns instead.
+    if (!mapped.payment_method) {
+      if (mapped.cheque_number) mapped.payment_method = "cheque";
+      else if (mapped.money_order_number) mapped.payment_method = "money_order";
+      else if (mapped.credit_card_last4) mapped.payment_method = "credit_card";
+    }
 
-    // items_requested_text is not a DB column — skip it for now (Phase 2 will parse it)
+    // items_requested_text is not a mail_orders column — pull it out to parse
+    // into order_items separately, after the order itself is created.
+    const itemsText = mapped.items_requested_text ? String(mapped.items_requested_text) : null;
     delete mapped.items_requested_text;
 
     const { data: row } = await admin.from("mail_orders").insert({
@@ -96,18 +141,62 @@ export async function POST(request: Request) {
       entry_mode: "imported",
       encashment_status: "pending",
       order_status: "pending",
+      import_batch_id: batch.id,
     }).select("id").single();
 
     if (row?.id) {
       inserted.push(row.id);
-      await admin.from("audit_log").insert({
-        mail_order_id: row.id,
-        user_id: user.id,
-        action: "imported",
-        new_value: file.name,
-      });
+
+      if (itemsText) {
+        const tokens = parseItemTokens(itemsText);
+        if (tokens.length > 0) {
+          await admin.from("order_items").insert(
+            tokens.map((item_number, position) => ({
+              mail_order_id: row.id,
+              position,
+              item_number,
+            }))
+          );
+          for (const t of tokens) allItemNumbers.add(t);
+        }
+      }
+    } else {
+      skipped.push({ row: rowNum, reason: "Database insert failed" });
     }
   }
 
-  return NextResponse.json({ imported: inserted.length, ids: inserted });
+  // One batched upsert for every item number seen across the whole import,
+  // instead of one call per token — ignoreDuplicates so we never clobber
+  // richer item_name/size/color/last_price data already in the catalog.
+  if (allItemNumbers.size > 0) {
+    await admin.from("items").upsert(
+      [...allItemNumbers].map(item_number => ({ item_number })),
+      { onConflict: "item_number", ignoreDuplicates: true }
+    );
+  }
+
+  await admin.from("import_batches").update({
+    row_count: inserted.length,
+    skipped_count: skipped.length,
+    skip_reasons: skipped,
+  }).eq("id", batch.id);
+
+  // One summary entry instead of one audit_log row per order — a bulk
+  // import can be 1000+ rows, which would otherwise drown out every other
+  // recent-activity entry on the dashboard for everyone else.
+  await admin.from("audit_log").insert({
+    mail_order_id: null,
+    user_id: user.id,
+    action: "bulk_import",
+    old_value: file.name,
+    new_value: `${inserted.length} imported, ${skipped.length} skipped`,
+  });
+
+  return NextResponse.json({
+    imported: inserted.length,
+    skipped: skipped.length,
+    skipReasons: skipped,
+    ids: inserted,
+    batchId: batch.id,
+  });
 }
