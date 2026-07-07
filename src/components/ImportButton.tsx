@@ -21,7 +21,11 @@ export function ImportButton() {
       const res = await fetch("/api/import", { method: "POST", body: form });
       const data = await res.json();
       if (!res.ok) { setMsg(data.error ?? "Import failed."); return; }
-      setMsg(`Imported ${data.imported} order${data.imported !== 1 ? "s" : ""}.`);
+      const parts = [`Imported ${data.imported} order${data.imported !== 1 ? "s" : ""}.`];
+      if (data.skipped > 0) {
+        parts.push(`Skipped ${data.skipped} row${data.skipped !== 1 ? "s" : ""} (missing customer name or failed) — see Import History for details.`);
+      }
+      setMsg(parts.join(" "));
       router.refresh();
     } catch {
       setMsg("Network error — please try again.");
@@ -49,7 +53,7 @@ export function ImportButton() {
         onChange={onFile}
       />
       {msg && (
-        <div className="absolute right-0 top-full mt-1 z-10 rounded-md border border-line bg-surface px-3 py-2 text-xs shadow-lift whitespace-nowrap">
+        <div className="absolute right-0 top-full mt-1 z-10 w-64 rounded-md border border-line bg-surface px-3 py-2 text-xs shadow-lift">
           {msg}
           <button onClick={() => setMsg(null)} className="ml-2 text-ink-faint hover:text-ink">✕</button>
         </div>

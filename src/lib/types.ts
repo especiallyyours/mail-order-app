@@ -149,6 +149,8 @@ export interface ImportBatchRow {
   imported_by: string | null;
   imported_by_name: string | null;
   row_count: number;
+  skipped_count: number;
+  skip_reasons: Array<{ row: number; reason: string }>;
   imported_at: string;
   undone_at: string | null;
   undone_by_name: string | null;

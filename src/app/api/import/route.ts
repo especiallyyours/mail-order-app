@@ -40,6 +40,11 @@ const COL_MAP: Record<string, string> = {
   "items":               "items_requested_text",
 };
 
+interface SkipReason {
+  row: number;
+  reason: string;
+}
+
 export async function POST(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -78,8 +83,12 @@ export async function POST(request: Request) {
   }
 
   const inserted: string[] = [];
+  const skipped: SkipReason[] = [];
 
-  for (const raw of rawRows) {
+  for (let i = 0; i < rawRows.length; i++) {
+    const raw = rawRows[i];
+    const rowNum = i + 2; // +1 for header row, +1 for 1-indexing
+
     const mapped: Record<string, unknown> = {};
     for (const [col, val] of Object.entries(raw)) {
       const key = COL_MAP[col.toLowerCase().trim()];
@@ -88,13 +97,29 @@ export async function POST(request: Request) {
       }
     }
 
-    // Normalise payment method
+    // Required: a row with no customer name is treated as blank/junk (e.g.
+    // a trailing empty row in the spreadsheet), not a real order.
+    if (!mapped.customer_name || String(mapped.customer_name).trim() === "") {
+      skipped.push({ row: rowNum, reason: "Missing Customer Name" });
+      continue;
+    }
+
+    // Normalise payment method from an explicit "Payment Method" column if present
     if (mapped.payment_method) {
       const pm = String(mapped.payment_method).toLowerCase().replace(/\s+/g, "_");
       if (pm.includes("credit") || pm.includes("card")) mapped.payment_method = "credit_card";
       else if (pm.includes("money") || pm.includes("mo")) mapped.payment_method = "money_order";
       else if (pm.includes("cheque") || pm.includes("check")) mapped.payment_method = "cheque";
       else delete mapped.payment_method;
+    }
+    // Otherwise infer it from whichever payment-specific field actually got
+    // filled in — previously payment_method only ever came from a literal
+    // "Payment Method" column, so it stayed null on every row whose sheet
+    // only had "Cheque #" / "Money Order #" / "Credit Card" columns instead.
+    if (!mapped.payment_method) {
+      if (mapped.cheque_number) mapped.payment_method = "cheque";
+      else if (mapped.money_order_number) mapped.payment_method = "money_order";
+      else if (mapped.credit_card_last4) mapped.payment_method = "credit_card";
     }
 
     // items_requested_text is not a DB column — skip it for now (Phase 2 will parse it)
@@ -111,16 +136,33 @@ export async function POST(request: Request) {
 
     if (row?.id) {
       inserted.push(row.id);
-      await admin.from("audit_log").insert({
-        mail_order_id: row.id,
-        user_id: user.id,
-        action: "imported",
-        new_value: file.name,
-      });
+    } else {
+      skipped.push({ row: rowNum, reason: "Database insert failed" });
     }
   }
 
-  await admin.from("import_batches").update({ row_count: inserted.length }).eq("id", batch.id);
+  await admin.from("import_batches").update({
+    row_count: inserted.length,
+    skipped_count: skipped.length,
+    skip_reasons: skipped,
+  }).eq("id", batch.id);
 
-  return NextResponse.json({ imported: inserted.length, ids: inserted, batchId: batch.id });
+  // One summary entry instead of one audit_log row per order — a bulk
+  // import can be 1000+ rows, which would otherwise drown out every other
+  // recent-activity entry on the dashboard for everyone else.
+  await admin.from("audit_log").insert({
+    mail_order_id: null,
+    user_id: user.id,
+    action: "bulk_import",
+    old_value: file.name,
+    new_value: `${inserted.length} imported, ${skipped.length} skipped`,
+  });
+
+  return NextResponse.json({
+    imported: inserted.length,
+    skipped: skipped.length,
+    skipReasons: skipped,
+    ids: inserted,
+    batchId: batch.id,
+  });
 }

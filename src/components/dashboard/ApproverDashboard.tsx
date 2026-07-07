@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { createClient } from "@/lib/supabase/server";
 import { CustomerLink } from "@/components/CustomerLink";
+import { RecentImportBanner } from "@/components/dashboard/RecentImportBanner";
 import { money, fmtDate, daysUntil } from "@/lib/format";
 import { ClockIcon, FinanceIcon, CheckCircleIcon, ArrowUpRightIcon } from "@/components/shell/icons";
 
@@ -62,6 +63,8 @@ export async function ApproverDashboard({
           </Link>
         </div>
       </div>
+
+      <RecentImportBanner supabase={supabase} />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <ApproverStatCard label="Pending Deposit" value={pendingDepositCount ?? 0} href="#queue" icon={ClockIcon} accent="warn" filled />

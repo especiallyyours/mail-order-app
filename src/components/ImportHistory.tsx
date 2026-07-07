@@ -11,6 +11,7 @@ export function ImportHistory({ batches }: { batches: ImportBatchRow[] }) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   async function undo(batchId: string) {
     setBusyId(batchId);
@@ -42,6 +43,14 @@ export function ImportHistory({ batches }: { batches: ImportBatchRow[] }) {
               <p className="text-xs text-ink-soft mt-0.5">
                 {b.row_count} order{b.row_count === 1 ? "" : "s"} · {b.imported_by_name ?? "Someone"} · {timeAgo(b.imported_at)}
               </p>
+              {b.skipped_count > 0 && (
+                <button
+                  onClick={() => setExpandedId(expandedId === b.id ? null : b.id)}
+                  className="text-xs text-marigold hover:underline mt-0.5"
+                >
+                  {b.skipped_count} row{b.skipped_count === 1 ? "" : "s"} skipped — {expandedId === b.id ? "hide" : "why?"}
+                </button>
+              )}
             </div>
             {b.undone_at ? (
               <span className="eyebrow text-ink-faint shrink-0 whitespace-nowrap">
@@ -78,6 +87,16 @@ export function ImportHistory({ batches }: { batches: ImportBatchRow[] }) {
             <p className="text-xs text-postal mt-2">
               This permanently deletes all {b.row_count} orders from this import. This can&rsquo;t be undone.
             </p>
+          )}
+          {expandedId === b.id && b.skip_reasons.length > 0 && (
+            <div className="mt-2 pt-2 border-t border-line max-h-40 overflow-y-auto">
+              {b.skip_reasons.slice(0, 50).map((s, i) => (
+                <p key={i} className="text-xs text-ink-soft font-mono">Row {s.row}: {s.reason}</p>
+              ))}
+              {b.skip_reasons.length > 50 && (
+                <p className="text-xs text-ink-faint mt-1">+ {b.skip_reasons.length - 50} more</p>
+              )}
+            </div>
           )}
         </div>
       ))}

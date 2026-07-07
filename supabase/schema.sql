@@ -155,13 +155,15 @@ create index customers_email_idx on public.customers (lower(email));
 -- 4b. import_batches — one row per bulk Excel import, so it can be undone
 -- ---------------------------------------------------------------------------
 create table public.import_batches (
-  id            uuid primary key default gen_random_uuid(),
-  filename      text not null,
-  imported_by   uuid references auth.users (id),
-  row_count     int not null default 0,
-  imported_at   timestamptz not null default now(),
-  undone_at     timestamptz,
-  undone_by     uuid references auth.users (id)
+  id             uuid primary key default gen_random_uuid(),
+  filename       text not null,
+  imported_by    uuid references auth.users (id),
+  row_count      int not null default 0,
+  skipped_count  int not null default 0,
+  skip_reasons   jsonb not null default '[]'::jsonb,
+  imported_at    timestamptz not null default now(),
+  undone_at      timestamptz,
+  undone_by      uuid references auth.users (id)
 );
 create index import_batches_imported_at_idx on public.import_batches (imported_at desc);
 

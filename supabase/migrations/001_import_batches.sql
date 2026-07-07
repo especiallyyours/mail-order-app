@@ -9,13 +9,15 @@
 -- so it shows up in Import History and can be undone/tested like any other.
 
 create table if not exists public.import_batches (
-  id            uuid primary key default gen_random_uuid(),
-  filename      text not null,
-  imported_by   uuid references auth.users (id),
-  row_count     int not null default 0,
-  imported_at   timestamptz not null default now(),
-  undone_at     timestamptz,
-  undone_by     uuid references auth.users (id)
+  id             uuid primary key default gen_random_uuid(),
+  filename       text not null,
+  imported_by    uuid references auth.users (id),
+  row_count      int not null default 0,
+  skipped_count  int not null default 0,
+  skip_reasons   jsonb not null default '[]'::jsonb,
+  imported_at    timestamptz not null default now(),
+  undone_at      timestamptz,
+  undone_by      uuid references auth.users (id)
 );
 create index if not exists import_batches_imported_at_idx on public.import_batches (imported_at desc);
 

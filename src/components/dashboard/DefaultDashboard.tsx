@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { createClient } from "@/lib/supabase/server";
 import { EncashmentBadge, OrderBadge } from "@/components/StatusBadge";
 import { CustomerLink } from "@/components/CustomerLink";
+import { RecentImportBanner } from "@/components/dashboard/RecentImportBanner";
 import { money, fmtDate, timeAgo, daysUntil } from "@/lib/format";
 import {
   ClipboardIcon, ClockIcon, FinanceIcon, CheckCircleIcon, ArrowUpRightIcon,
@@ -158,6 +159,8 @@ export async function DefaultDashboard({
           </Link>
         </div>
       </div>
+
+      <RecentImportBanner supabase={supabase} />
 
       {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
