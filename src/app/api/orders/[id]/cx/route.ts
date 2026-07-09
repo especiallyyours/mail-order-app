@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasRole } from "@/lib/format";
+import { syncOrderRow } from "@/lib/googleSheets";
 import type { CxStatus } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -47,6 +48,8 @@ export async function POST(
     action: `cx_${body.status}`,
     new_value: body.notes ?? "",
   });
+
+  await syncOrderRow(orderId).catch(err => console.error("Sheets sync failed:", err));
 
   return NextResponse.json({ ok: true });
 }

@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasRole } from "@/lib/format";
 import { extractOrderFromScan } from "@/lib/extraction";
+import { syncOrderRow, deleteOrderRow } from "@/lib/googleSheets";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -117,6 +118,8 @@ export async function POST(request: Request) {
     new_value: file.name,
   });
 
+  await syncOrderRow(orderId).catch(err => console.error("Sheets sync failed:", err));
+
   return NextResponse.json({ orderId, extracted: extracted !== null });
 }
 
@@ -140,6 +143,8 @@ export async function DELETE(request: Request) {
   const admin = createAdminClient();
   const { error } = await admin.from("mail_orders").delete().in("id", ids);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  await Promise.all(ids.map(id => deleteOrderRow(id).catch(err => console.error("Sheets delete failed:", err))));
 
   return NextResponse.json({ deleted: ids.length });
 }
