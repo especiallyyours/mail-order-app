@@ -25,7 +25,7 @@ export default async function OrdersPage({
 
   let query = supabase
     .from("mail_orders")
-    .select("id, form_no, date_received, customer_name, email, phone, payment_method, mail_order_amount, encashment_status, order_status, refund_reaching_on, created_at", { count: "exact" })
+    .select("id, form_no, date_received, customer_name, email, phone, payment_method, mail_order_amount, encashment_status, order_status, extraction_status, refund_reaching_on, created_at", { count: "exact" })
     .order("created_at", { ascending: false });
 
   if (q && q.trim()) {

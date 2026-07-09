@@ -30,6 +30,7 @@ drop type if exists public.order_status       cascade;
 drop type if exists public.cx_status          cascade;
 drop type if exists public.refund_status      cascade;
 drop type if exists public.entry_mode         cascade;
+drop type if exists public.extraction_status  cascade;
 
 -- ---------------------------------------------------------------------------
 -- 1. Enums
@@ -84,6 +85,12 @@ create type public.refund_status as enum (
 create type public.entry_mode as enum (
   'manual',
   'imported'
+);
+
+create type public.extraction_status as enum (
+  'pending',
+  'done',
+  'failed'
 );
 
 -- ---------------------------------------------------------------------------
@@ -179,6 +186,7 @@ create table public.mail_orders (
   original_filename    text,
   mime_type            text,
   entry_mode           public.entry_mode not null default 'manual',
+  extraction_status    public.extraction_status not null default 'pending',
   import_batch_id      uuid references public.import_batches (id) on delete set null,
 
   -- form fields (filled by uploader from the physical form)

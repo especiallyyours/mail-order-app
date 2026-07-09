@@ -56,8 +56,8 @@ export default async function NewOrderPage() {
       {canUpload ? (
         <div className="space-y-6">
           <div className="rounded-xl border border-line bg-surface p-6 shadow-card">
-            <h2 className="font-[family-name:var(--font-display)] font-semibold mb-1">Upload a scan</h2>
-            <p className="text-sm text-ink-soft mb-4">PDF or image of the physical mail order form.</p>
+            <h2 className="font-[family-name:var(--font-display)] font-semibold mb-1">Upload scans</h2>
+            <p className="text-sm text-ink-soft mb-4">PDF or image of the physical mail order form — drop one or a whole batch at once.</p>
             <Uploader />
           </div>
 

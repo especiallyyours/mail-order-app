@@ -8,11 +8,11 @@ import { RemarksThread } from "@/components/RemarksThread";
 import { ItemSearchInput } from "@/components/ItemSearchInput";
 import { HelpTip } from "@/components/HelpTip";
 import { Spinner } from "@/components/Spinner";
-import { EncashmentBadge, OrderBadge, RefundBadge } from "@/components/StatusBadge";
+import { EncashmentBadge, OrderBadge, RefundBadge, ExtractionBadge } from "@/components/StatusBadge";
 import { money, fmtDate, daysUntil, hasRole, nextStepLabel } from "@/lib/format";
 import type {
   UserRole, MailOrderRow, OrderItemRow, PaymentMethod,
-  EncashmentStatus, OrderStatus, RefundStatus, CxStatus, ItemRow,
+  EncashmentStatus, OrderStatus, RefundStatus, ExtractionStatus, CxStatus, ItemRow,
 } from "@/lib/types";
 
 // ─── helpers ───────────────────────────────────────────────────────────────
@@ -234,6 +234,12 @@ export function OrderClient({
         {/* Status — visible to every role; only editable via the gated panels below */}
         <Section title="Status">
           <div className="grid grid-cols-2 gap-2.5">
+            {order.extraction_status !== "done" && (
+              <div className="col-span-2">
+                <span className="eyebrow block mb-1.5">AI Reading</span>
+                <ExtractionBadge status={order.extraction_status as ExtractionStatus} />
+              </div>
+            )}
             <div>
               <span className="eyebrow block mb-1.5">Cheque Deposit Status</span>
               <EncashmentBadge status={order.encashment_status as EncashmentStatus} />

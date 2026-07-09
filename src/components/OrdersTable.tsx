@@ -2,12 +2,12 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { EncashmentBadge, OrderBadge } from "@/components/StatusBadge";
+import { EncashmentBadge, OrderBadge, ExtractionBadge } from "@/components/StatusBadge";
 import { CustomerLink } from "@/components/CustomerLink";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { TrashIcon } from "@/components/shell/icons";
 import { money, fmtDate, daysUntil } from "@/lib/format";
-import type { EncashmentStatus, OrderStatus } from "@/lib/types";
+import type { EncashmentStatus, OrderStatus, ExtractionStatus } from "@/lib/types";
 
 type Row = {
   id: string;
@@ -19,6 +19,7 @@ type Row = {
   mail_order_amount: number | null;
   encashment_status: EncashmentStatus;
   order_status: OrderStatus;
+  extraction_status: ExtractionStatus;
   refund_reaching_on: string | null;
 };
 
@@ -118,6 +119,11 @@ export function OrdersTable({ rows: initialRows, canDelete }: { rows: Row[]; can
                     )}
                     <Td>
                       <span className="font-mono">{r.form_no || <span className="text-ink-faint">—</span>}</span>
+                      {r.extraction_status !== "done" && (
+                        <span className="block mt-1">
+                          <ExtractionBadge status={r.extraction_status} />
+                        </span>
+                      )}
                     </Td>
                     <Td mono>{fmtDate(r.date_received)}</Td>
                     <Td onClick={(e) => e.stopPropagation()}><CustomerLink name={r.customer_name} email={r.email} id={r.id} /></Td>

@@ -38,6 +38,8 @@ export type RefundStatus =
 
 export type EntryMode = "manual" | "imported";
 
+export type ExtractionStatus = "pending" | "done" | "failed";
+
 export interface Profile {
   id: string;
   full_name: string | null;
@@ -77,6 +79,7 @@ export interface MailOrderRow {
   original_filename: string | null;
   mime_type: string | null;
   entry_mode: EntryMode;
+  extraction_status: ExtractionStatus;
   date_received: string | null;
   form_no: string | null;
   customer_name: string | null;

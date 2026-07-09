@@ -9,13 +9,10 @@ export const dynamic = "force-dynamic";
 
 export default async function OrderPage({
   params,
-  searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ extracted?: string }>;
 }) {
   const { id } = await params;
-  const { extracted } = await searchParams;
 
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) return null;
 
@@ -48,12 +45,6 @@ export default async function OrderPage({
           {order.form_no || order.customer_name || "New Order"}
         </span>
       </div>
-
-      {extracted === "1" && (
-        <div className="mb-5 rounded-lg border border-teal/30 bg-teal-tint px-4 py-3 text-sm text-ink">
-          Auto-filled from the scan by AI — please review the fields below before saving.
-        </div>
-      )}
 
       <OrderClient
         order={order}

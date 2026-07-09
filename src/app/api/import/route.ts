@@ -139,6 +139,7 @@ export async function POST(request: Request) {
       ...mapped,
       uploader_id: user.id,
       entry_mode: "imported",
+      extraction_status: "done", // no scan to read — fields came from the spreadsheet
       encashment_status: "pending",
       order_status: "pending",
       import_batch_id: batch.id,
