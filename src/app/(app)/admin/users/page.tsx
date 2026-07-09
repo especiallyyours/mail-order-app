@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { hasRole } from "@/lib/format";
 import type { UserRole } from "@/lib/types";
 import { RoleEditor } from "./RoleEditor";
+import { AddUserForm } from "./AddUserForm";
 
 export const dynamic = "force-dynamic";
 
@@ -20,8 +21,10 @@ export default async function AdminUsersPage() {
       <p className="eyebrow">Admin</p>
       <h1 className="font-[family-name:var(--font-display)] text-2xl font-semibold mt-0.5 mb-2">User Management</h1>
       <p className="text-sm text-ink-soft mb-6">
-        Create users in <strong>Supabase → Authentication → Users</strong>, then assign their role here.
+        Create a new teammate&rsquo;s account below, or manage roles for existing users in the table.
       </p>
+
+      <AddUserForm />
 
       <div className="rounded-xl border border-line bg-surface overflow-hidden shadow-card">
         <table className="w-full text-sm">

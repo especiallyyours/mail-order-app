@@ -329,12 +329,22 @@ alter table public.cx_log         enable row level security;
 alter table public.audit_log      enable row level security;
 alter table public.import_batches enable row level security;
 
--- profiles: read own, admin reads all
+-- profiles: read own, admin reads all. WITH CHECK pins `role` to its current
+-- value so a user updating their own row (e.g. changing full_name) cannot
+-- also smuggle in a `role` change — role changes only ever happen through
+-- the service-role /admin/users route, which bypasses RLS entirely.
 create policy profiles_select on public.profiles for select to authenticated using (true);
-create policy profiles_update_self on public.profiles for update to authenticated using (id = auth.uid());
+create policy profiles_update_self on public.profiles for update to authenticated
+  using (id = auth.uid())
+  with check (
+    id = auth.uid()
+    and role = (select p.role from public.profiles p where p.id = auth.uid())
+  );
 
 -- all operational tables: authenticated staff can read and write
--- (server routes use the service-role key which bypasses RLS anyway)
+-- (server routes use the service-role key which bypasses RLS anyway --
+-- these policies only matter for someone bypassing the app and calling
+-- the REST API directly with their own session)
 do $$
 declare t text;
 begin
@@ -344,6 +354,20 @@ begin
     execute format('create policy %I_update on public.%I for update to authenticated using (true);', t, t);
   end loop;
 end $$;
+
+-- mail_orders: INSERT further restricted to uploader/admin, matching the
+-- "only uploaders can create orders" rule already enforced in the API layer
+-- -- otherwise any authenticated user (any role) could insert an order
+-- directly via the REST API, bypassing that check.
+drop policy if exists mail_orders_insert on public.mail_orders;
+create policy mail_orders_insert on public.mail_orders for insert to authenticated
+  with check (
+    exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid()
+        and ('uploader' = any(p.role) or 'admin' = any(p.role))
+    )
+  );
 
 -- ---------------------------------------------------------------------------
 -- 12. Storage bucket for mail order scans
