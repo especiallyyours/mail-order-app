@@ -101,6 +101,7 @@ export interface MailOrderRow {
   date_deposited: string | null;
   date_encashed: string | null;
   order_status: OrderStatus;
+  assignee_id: string | null;
   shopify_order_number: string | null;
   items_ordered: string | null;
   shopify_order_value: number | null;

@@ -20,10 +20,20 @@ type Row = {
   encashment_status: EncashmentStatus;
   order_status: OrderStatus;
   extraction_status: ExtractionStatus;
+  assignee_id: string | null;
   refund_reaching_on: string | null;
 };
 
-export function OrdersTable({ rows: initialRows, canDelete }: { rows: Row[]; canDelete: boolean }) {
+type Teammate = { id: string; full_name: string | null; email: string | null };
+
+export function OrdersTable({
+  rows: initialRows, canDelete, teammates,
+}: { rows: Row[]; canDelete: boolean; teammates: Teammate[] }) {
+  const assigneeName = (id: string | null) => {
+    if (!id) return null;
+    const t = teammates.find(t => t.id === id);
+    return t?.full_name || t?.email || "Someone";
+  };
   const router = useRouter();
   // Local copy so a delete removes the row instantly instead of waiting on
   // router.refresh() to re-run the whole page's server queries. Re-synced
@@ -99,6 +109,7 @@ export function OrdersTable({ rows: initialRows, canDelete }: { rows: Row[]; can
                 <Th right>Amount</Th>
                 <Th>Cheque Deposit</Th>
                 <Th>Order</Th>
+                <Th>Assigned To</Th>
                 {canDelete && <Th right>Action</Th>}
               </tr>
             </thead>
@@ -138,6 +149,9 @@ export function OrdersTable({ rows: initialRows, canDelete }: { rows: Row[]; can
                     <Td right mono>{money(r.mail_order_amount)}</Td>
                     <Td><EncashmentBadge status={r.encashment_status} /></Td>
                     <Td><OrderBadge status={r.order_status} /></Td>
+                    <Td>
+                      {assigneeName(r.assignee_id) || <span className="text-ink-faint">Unassigned</span>}
+                    </Td>
                     {canDelete && (
                       <Td right onClick={(e) => e.stopPropagation()}>
                         <button onClick={() => setTarget([r.id])} className="p-1.5 rounded-md text-ink-faint hover:text-postal hover:bg-postal-tint transition-colors" aria-label="Delete order">

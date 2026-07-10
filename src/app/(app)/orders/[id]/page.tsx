@@ -28,6 +28,9 @@ export default async function OrderPage({
   const { data: items } = await supabase
     .from("order_items").select("*").eq("mail_order_id", id).order("position");
 
+  const { data: teammates } = await supabase
+    .from("profiles").select("id, full_name, email").order("full_name");
+
   // Signed URL for the scan
   let scanUrl: string | null = null;
   if (order.file_path) {
@@ -52,6 +55,7 @@ export default async function OrderPage({
         scanUrl={scanUrl}
         role={role}
         userId={user!.id}
+        teammates={teammates ?? []}
       />
     </div>
   );

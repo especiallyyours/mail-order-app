@@ -24,7 +24,7 @@ export async function POST(
   const roles = profile?.role ?? ["uploader"];
 
   const body = await request.json() as {
-    type: "encashment" | "order" | "shopify" | "refund";
+    type: "encashment" | "order" | "shopify" | "refund" | "assignee";
     payload: Record<string, unknown>;
   };
 
@@ -89,6 +89,14 @@ export async function POST(
       order_status: "ordered",
     };
     auditAction = "shopify_updated";
+  }
+
+  // --- Assignee update (any signed-in teammate — not role-gated; this is
+  // "whose desk it's on", not an editing permission) ---
+  if (body.type === "assignee") {
+    const newAssignee = (body.payload.assignee_id as string | null) ?? null;
+    updateData = { assignee_id: newAssignee };
+    auditAction = newAssignee ? "assigned" : "unassigned";
   }
 
   // --- Refund update (check_encashment_approver + admin) ---

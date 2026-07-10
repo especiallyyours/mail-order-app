@@ -218,6 +218,11 @@ create table public.mail_orders (
   date_encashed        date,
   order_status         public.order_status not null default 'pending',
 
+  -- current owner — whoever it's "on the desk of" right now, not a
+  -- permissions gate (any signed-in teammate may assign/reassign). Distinct
+  -- from role-based editing rights, which are unaffected by this field.
+  assignee_id          uuid references auth.users (id) on delete set null,
+
   -- shopify fields (filled by order manager)
   shopify_order_number text,
   items_ordered        text,
@@ -242,6 +247,7 @@ create index mail_orders_encashment_idx  on public.mail_orders (encashment_statu
 create index mail_orders_created_idx     on public.mail_orders (created_at desc);
 create index mail_orders_form_no_idx     on public.mail_orders (form_no);
 create index mail_orders_customer_idx    on public.mail_orders (lower(customer_name));
+create index mail_orders_assignee_idx    on public.mail_orders (assignee_id);
 create index mail_orders_import_batch_idx on public.mail_orders (import_batch_id);
 
 -- ---------------------------------------------------------------------------

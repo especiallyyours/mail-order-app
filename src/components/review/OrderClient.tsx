@@ -83,12 +83,15 @@ export function OrderClient({
   orderItems: initialItems,
   scanUrl,
   role,
+  userId,
+  teammates,
 }: {
   order: MailOrderRow;
   orderItems: OrderItemRow[];
   scanUrl: string | null;
   role: UserRole[];
   userId: string;
+  teammates: { id: string; full_name: string | null; email: string | null }[];
 }) {
   const router = useRouter();
   const [order, setOrder] = useState<MailOrderRow>(initialOrder);
@@ -261,6 +264,10 @@ export function OrderClient({
             </p>
           )}
         </Section>
+
+        {/* Assignee — whose desk this order is on; any signed-in teammate
+            may assign/reassign, independent of role-based editing rights */}
+        <AssigneePanel order={order} userId={userId} teammates={teammates} />
 
         {/* Refund expiry warning */}
         {refundExpiry !== null && refundExpiry <= 30 && refundExpiry >= 0 && (
@@ -471,6 +478,57 @@ export function OrderClient({
 }
 
 // ─── sub-panels ─────────────────────────────────────────────────────────────
+
+function AssigneePanel({
+  order, userId, teammates,
+}: {
+  order: MailOrderRow;
+  userId: string;
+  teammates: { id: string; full_name: string | null; email: string | null }[];
+}) {
+  const router = useRouter();
+  const [assigneeId, setAssigneeId] = useState(order.assignee_id ?? "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function assign(next: string) {
+    const prev = assigneeId;
+    setAssigneeId(next);
+    setBusy(true); setErr(null);
+    const result = await updateOrderStatus(order.id, "assignee", { assignee_id: next || null });
+    setBusy(false);
+    if (!result.ok) { setErr(result.error); setAssigneeId(prev); return; }
+    router.refresh();
+  }
+
+  return (
+    <Section
+      title="Assigned To"
+      action={assigneeId !== userId && (
+        <button
+          onClick={() => assign(userId)}
+          disabled={busy}
+          className="text-xs font-medium text-teal hover:underline disabled:opacity-60"
+        >
+          Assign to me
+        </button>
+      )}
+    >
+      <select
+        value={assigneeId}
+        onChange={e => assign(e.target.value)}
+        disabled={busy}
+        className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal disabled:opacity-60 disabled:cursor-not-allowed"
+      >
+        <option value="">Unassigned</option>
+        {teammates.map(t => (
+          <option key={t.id} value={t.id}>{t.full_name || t.email || "Someone"}</option>
+        ))}
+      </select>
+      {err && <p className="text-sm text-postal mt-1.5">{err}</p>}
+    </Section>
+  );
+}
 
 function EncashmentPanel({ order }: { order: MailOrderRow }) {
   const router = useRouter();
