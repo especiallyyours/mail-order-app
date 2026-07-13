@@ -97,6 +97,8 @@ export interface MailOrderRow {
   cheque_number: string | null;
   amount_received: number | null;
   mail_order_amount: number | null;
+  discount_type: "percentage" | "flat" | null;
+  discount_value: number | null;
   promo_code: string | null;
   encashment_status: EncashmentStatus;
   date_deposited: string | null;

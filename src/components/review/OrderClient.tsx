@@ -147,6 +147,9 @@ export function OrderClient({
   const [priceText, setPriceText] = useState<Record<string, string>>(() =>
     Object.fromEntries(initialItems.map(it => [it.id, it.unit_price != null ? String(it.unit_price) : ""]))
   );
+  const [discountText, setDiscountText] = useState(
+    initialOrder.discount_value != null ? String(initialOrder.discount_value) : ""
+  );
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -172,6 +175,31 @@ export function OrderClient({
       : null;
   const mismatchDiff = mismatch ? Math.abs((paymentAmount ?? 0) - (orderAmt ?? 0)) : 0;
 
+  // ── payment summary (subtotal / discount / total) ───────────────────────
+  const itemsSubtotal = items.reduce(
+    (sum, it) => sum + (it.line_total ?? (it.qty ?? 0) * (it.unit_price ?? 0)), 0
+  );
+  const discountType = order.discount_type ?? "percentage";
+  const discountAmount = discountType === "flat"
+    ? (order.discount_value ?? 0)
+    : itemsSubtotal * ((order.discount_value ?? 0) / 100);
+  const itemsTotal = Math.max(0, itemsSubtotal - discountAmount);
+
+  function setDiscountValue(text: string) {
+    setDiscountText(text);
+    setF("discount_value", parseNum(text));
+  }
+
+  // ── credit-card fast path ────────────────────────────────────────────────
+  // A card payment where the uploader already captured the full number and
+  // CVV can be charged directly — there's no cheque/money order to deposit,
+  // so it shouldn't sit waiting on the encashment approver. The uploader can
+  // take it straight to "Order Placed" themselves.
+  const cardPaymentReady =
+    order.payment_method === "credit_card" &&
+    !!order.credit_card_number &&
+    !!order.credit_card_cvv;
+
   // ── save form data (uploader) ────────────────────────────────────────────
   async function saveFormData() {
     setSaving(true); setErr(null); setToast(null);
@@ -193,6 +221,8 @@ export function OrderClient({
       cheque_number: order.cheque_number,
       amount_received: order.amount_received,
       mail_order_amount: order.mail_order_amount,
+      discount_type: order.discount_type,
+      discount_value: order.discount_value,
       promo_code: order.promo_code,
     };
     const res = await fetch(`/api/orders/${order.id}/save`, {
@@ -252,7 +282,7 @@ export function OrderClient({
     setPriceText(prev => ({ ...prev, [items[i].id]: item.last_price != null ? String(item.last_price) : prev[items[i].id] }));
   }
 
-  const encClear = order.encashment_status === "deposited" || order.encashment_status === "encashed";
+  const encClear = cardPaymentReady || order.encashment_status === "deposited" || order.encashment_status === "encashed";
   const refundExpiry = daysUntil(order.refund_reaching_on);
 
   return (
@@ -480,6 +510,67 @@ export function OrderClient({
           </div>
         </Section>
 
+        {/* Payment Summary — subtotal from the items above, an optional
+            discount (percentage or flat), and the resulting total. Purely a
+            calculator; "Mail Order Amount" above stays the field of record
+            since imported orders often have no priced line items to sum. */}
+        <Section title="Payment Summary">
+          <div className="space-y-2 text-sm">
+            <div className="flex items-center justify-between">
+              <span className="text-ink-soft">Subtotal · {items.length} item{items.length === 1 ? "" : "s"}</span>
+              <span className="font-mono">{money(itemsSubtotal)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-ink-soft">Discount</span>
+                <div className="flex rounded-md border border-line-strong overflow-hidden text-xs">
+                  <button
+                    type="button"
+                    disabled={!isUploader}
+                    onClick={() => setF("discount_type", "percentage")}
+                    className={`px-2 py-1 transition-colors disabled:cursor-not-allowed ${
+                      discountType === "percentage" ? "bg-teal text-white" : "hover:bg-paper"
+                    }`}
+                  >
+                    %
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!isUploader}
+                    onClick={() => setF("discount_type", "flat")}
+                    className={`px-2 py-1 border-l border-line-strong transition-colors disabled:cursor-not-allowed ${
+                      discountType === "flat" ? "bg-teal text-white" : "hover:bg-paper"
+                    }`}
+                  >
+                    $
+                  </button>
+                </div>
+              </div>
+              <input
+                value={discountText}
+                onChange={e => setDiscountValue(e.target.value)}
+                disabled={!isUploader}
+                placeholder="0"
+                inputMode="decimal"
+                className="w-24 rounded-md border border-line-strong bg-surface px-2 py-1 text-right font-mono text-sm outline-none focus:border-teal disabled:opacity-60 disabled:cursor-not-allowed"
+              />
+            </div>
+            <div className="flex items-center justify-between pt-2 border-t border-line font-medium">
+              <span>Total</span>
+              <span className="font-mono">{money(itemsTotal)}</span>
+            </div>
+            {isUploader && (
+              <button
+                type="button"
+                onClick={() => setF("mail_order_amount", itemsTotal)}
+                className="text-xs text-teal hover:underline"
+              >
+                Use as Mail Order Amount →
+              </button>
+            )}
+          </div>
+        </Section>
+
         {/* Save button — uploader only */}
         {isUploader && (
           <div className="flex items-center gap-3">
@@ -498,12 +589,16 @@ export function OrderClient({
 
         {/* ── SECTION B: Workflow (role-gated) ─────────────────────────── */}
 
-        {/* Check/Encashment Approver panel */}
-        {isApprover && <EncashmentPanel order={order} />}
+        {/* Check/Encashment Approver panel — not needed for a credit card
+            order where the full number + CVV are already on file, since
+            there's no cheque/money order to deposit */}
+        {isApprover && !cardPaymentReady && <EncashmentPanel order={order} />}
 
         {/* Order Status — visible to every role; only order_manager/admin can
-            edit it, and only once Cheque Deposit Status is cleared */}
-        <OrderStatusPanel order={order} canEdit={isOrderManager} encClear={encClear} />
+            edit it, and only once Cheque Deposit Status is cleared. A
+            card-ready order skips that wait and lets the uploader place it
+            themselves. */}
+        <OrderStatusPanel order={order} canEdit={isOrderManager || (cardPaymentReady && isUploader)} encClear={encClear} />
 
         {/* Refund panel (approver) */}
         {isApprover && (

@@ -211,6 +211,8 @@ create table public.mail_orders (
 
   -- order details
   mail_order_amount    numeric(12,2),
+  discount_type        text check (discount_type in ('percentage', 'flat')),
+  discount_value       numeric(12,2),
   promo_code           text,
 
   -- workflow fields (updated progressively by other roles)

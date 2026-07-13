@@ -10,7 +10,8 @@ const TRACKED_FIELDS = [
   "date_received", "form_no", "customer_name", "phone", "email",
   "address", "city", "state", "zip", "payment_method",
   "credit_card_number", "credit_card_expiry", "credit_card_cvv", "money_order_number",
-  "cheque_number", "amount_received", "mail_order_amount", "promo_code",
+  "cheque_number", "amount_received", "mail_order_amount", "discount_type", "discount_value",
+  "promo_code",
 ] as const;
 
 export async function POST(
@@ -59,6 +60,11 @@ export async function POST(
       ...it,
       mail_order_id: orderId,
       position: i,
+      // A newly added row (from "+ Add item") never had a created_at set on
+      // the client — falling back here instead of relying on a DB default
+      // avoids a null-constraint violation regardless of whether the column
+      // actually has one in the live database.
+      created_at: (it.created_at as string | null | undefined) ?? new Date().toISOString(),
     }));
     const { error: itemsErr } = await admin.from("order_items").insert(rows);
     if (itemsErr) return NextResponse.json({ error: itemsErr.message }, { status: 500 });
