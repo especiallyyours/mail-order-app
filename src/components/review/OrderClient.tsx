@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ScanViewer } from "./ScanViewer";
@@ -154,6 +154,18 @@ export function OrderClient({
   const [toast, setToast] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  // Every order opens scrolled to the top, never mid-page (e.g. at the
+  // Refund section) — the browser can otherwise restore a prior scroll
+  // position when navigating in from a list.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [initialOrder.id]);
+
+  // Once the uploader has saved the form data at least once, opening the
+  // order shows a read-only view instead of the live editable form — an
+  // "Edit" button switches it back into edit mode.
+  const [editing, setEditing] = useState(() => hasRole(role, "uploader") && !initialOrder.form_saved_at);
+
   const isUploader      = hasRole(role, "uploader");
   const isApprover      = hasRole(role, "check_encashment_approver");
   const isOrderManager  = hasRole(role, "order_manager");
@@ -233,7 +245,7 @@ export function OrderClient({
     const data = await res.json();
     setSaving(false);
     if (!res.ok) { setErr(data.error); return; }
-    setToast("Saved."); router.refresh();
+    setToast("Saved."); setEditing(false); router.refresh();
   }
 
   // ── items helpers ────────────────────────────────────────────────────────
@@ -355,10 +367,21 @@ export function OrderClient({
         )}
 
         {/* ── SECTION A: Form Data (Uploader) ─────────────────────────── */}
-        <Section title="Order Details">
+        <Section
+          title="Order Details"
+          action={isUploader && !editing && (
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              className="text-xs font-medium text-teal hover:underline"
+            >
+              Edit
+            </button>
+          )}
+        >
           <div className="grid grid-cols-2 gap-2.5">
-            <Field label="Date Received" type="date" value={order.date_received ?? ""} onChange={v => setF("date_received", v || null)} disabled={!isUploader} />
-            <Field label="Form No" value={order.form_no ?? ""} onChange={v => setF("form_no", v || null)} mono disabled={!isUploader} />
+            <Field label="Date Received" type="date" value={order.date_received ?? ""} onChange={v => setF("date_received", v || null)} disabled={!isUploader || !editing} />
+            <Field label="Form No" value={order.form_no ?? ""} onChange={v => setF("form_no", v || null)} mono disabled={!isUploader || !editing} />
           </div>
         </Section>
 
@@ -374,13 +397,13 @@ export function OrderClient({
           )}
         >
           <div className="grid grid-cols-2 gap-2.5">
-            <Field label="Name" value={order.customer_name ?? ""} onChange={v => setF("customer_name", v || null)} span2 disabled={!isUploader} />
-            <Field label="Phone" value={order.phone ?? ""} onChange={v => setF("phone", v || null)} mono disabled={!isUploader} />
-            <Field label="Email" value={order.email ?? ""} onChange={v => setF("email", v || null)} span2 disabled={!isUploader} />
-            <Field label="Address" value={order.address ?? ""} onChange={v => setF("address", v || null)} span2 disabled={!isUploader} />
-            <Field label="City" value={order.city ?? ""} onChange={v => setF("city", v || null)} disabled={!isUploader} />
-            <Field label="State" value={order.state ?? ""} onChange={v => setF("state", v || null)} disabled={!isUploader} />
-            <Field label="Zip" value={order.zip ?? ""} onChange={v => setF("zip", v || null)} mono disabled={!isUploader} />
+            <Field label="Name" value={order.customer_name ?? ""} onChange={v => setF("customer_name", v || null)} span2 disabled={!isUploader || !editing} />
+            <Field label="Phone" value={order.phone ?? ""} onChange={v => setF("phone", v || null)} mono disabled={!isUploader || !editing} />
+            <Field label="Email" value={order.email ?? ""} onChange={v => setF("email", v || null)} span2 disabled={!isUploader || !editing} />
+            <Field label="Address" value={order.address ?? ""} onChange={v => setF("address", v || null)} span2 disabled={!isUploader || !editing} />
+            <Field label="City" value={order.city ?? ""} onChange={v => setF("city", v || null)} disabled={!isUploader || !editing} />
+            <Field label="State" value={order.state ?? ""} onChange={v => setF("state", v || null)} disabled={!isUploader || !editing} />
+            <Field label="Zip" value={order.zip ?? ""} onChange={v => setF("zip", v || null)} mono disabled={!isUploader || !editing} />
           </div>
         </Section>
 
@@ -393,7 +416,7 @@ export function OrderClient({
                   <button
                     key={pm}
                     type="button"
-                    disabled={!isUploader}
+                    disabled={!isUploader || !editing}
                     onClick={() => setF("payment_method", pm)}
                     className={`px-3 py-1.5 text-sm rounded-md border transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
                       order.payment_method === pm
@@ -413,15 +436,15 @@ export function OrderClient({
                   label="Credit Card Number"
                   value={order.credit_card_number ?? ""}
                   onChange={v => setF("credit_card_number", v || null)}
-                  disabled={!isUploader}
+                  disabled={!isUploader || !editing}
                   span2
                 />
-                <Field label="Expiry" value={order.credit_card_expiry ?? ""} onChange={v => setF("credit_card_expiry", v || null)} mono disabled={!isUploader} placeholder="MM/YY" />
+                <Field label="Expiry" value={order.credit_card_expiry ?? ""} onChange={v => setF("credit_card_expiry", v || null)} mono disabled={!isUploader || !editing} placeholder="MM/YY" />
                 <SecretField
                   label="CVV"
                   value={order.credit_card_cvv ?? ""}
                   onChange={v => setF("credit_card_cvv", v || null)}
-                  disabled={!isUploader}
+                  disabled={!isUploader || !editing}
                   placeholder="123"
                   maxLength={4}
                   numeric
@@ -430,14 +453,14 @@ export function OrderClient({
             )}
             {order.payment_method === "money_order" && (
               <>
-                <Field label="Money Order #" value={order.money_order_number ?? ""} onChange={v => setF("money_order_number", v || null)} mono disabled={!isUploader} />
-                <Field label="Amount Received" value={order.amount_received != null ? String(order.amount_received) : ""} onChange={v => setF("amount_received", parseNum(v))} mono disabled={!isUploader} />
+                <Field label="Money Order #" value={order.money_order_number ?? ""} onChange={v => setF("money_order_number", v || null)} mono disabled={!isUploader || !editing} />
+                <Field label="Amount Received" value={order.amount_received != null ? String(order.amount_received) : ""} onChange={v => setF("amount_received", parseNum(v))} mono disabled={!isUploader || !editing} />
               </>
             )}
             {order.payment_method === "cheque" && (
               <>
-                <Field label="Cheque #" value={order.cheque_number ?? ""} onChange={v => setF("cheque_number", v || null)} mono disabled={!isUploader} />
-                <Field label="Amount Received" value={order.amount_received != null ? String(order.amount_received) : ""} onChange={v => setF("amount_received", parseNum(v))} mono disabled={!isUploader} />
+                <Field label="Cheque #" value={order.cheque_number ?? ""} onChange={v => setF("cheque_number", v || null)} mono disabled={!isUploader || !editing} />
+                <Field label="Amount Received" value={order.amount_received != null ? String(order.amount_received) : ""} onChange={v => setF("amount_received", parseNum(v))} mono disabled={!isUploader || !editing} />
               </>
             )}
 
@@ -447,9 +470,9 @@ export function OrderClient({
               value={order.mail_order_amount != null ? String(order.mail_order_amount) : ""}
               onChange={v => setF("mail_order_amount", parseNum(v))}
               mono
-              disabled={!isUploader}
+              disabled={!isUploader || !editing}
             />
-            <Field label="Promo Code" value={order.promo_code ?? ""} onChange={v => setF("promo_code", v || null)} mono disabled={!isUploader} />
+            <Field label="Promo Code" value={order.promo_code ?? ""} onChange={v => setF("promo_code", v || null)} mono disabled={!isUploader || !editing} />
           </div>
         </Section>
 
@@ -480,7 +503,7 @@ export function OrderClient({
               <div key={it.id} className="rounded-lg border border-line p-2.5 bg-paper/60">
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="eyebrow">Item {i + 1}</span>
-                  {isUploader && (
+                  {isUploader && editing && (
                     <button onClick={() => removeItem(i)} className="text-xs text-postal hover:underline">Remove</button>
                   )}
                 </div>
@@ -498,17 +521,17 @@ export function OrderClient({
                       value={it.item_number ?? ""}
                       onChange={v => setItem(i, "item_number", v || null)}
                       onSelect={item => onItemSelect(i, item)}
-                      disabled={!isUploader}
+                      disabled={!isUploader || !editing}
                     />
                   </div>
-                  <Field label="Size" value={it.size ?? ""} onChange={v => setItem(i, "size", v || null)} disabled={!isUploader} />
-                  <Field label="Qty" value={qtyText[it.id] ?? ""} onChange={v => setQty(i, v)} mono disabled={!isUploader} placeholder="0" />
-                  <Field label="Unit Price" value={priceText[it.id] ?? ""} onChange={v => setUnitPrice(i, v)} mono disabled={!isUploader} placeholder="0.00" />
-                  <Field label="Line Total" value={it.line_total != null ? String(it.line_total) : ""} onChange={v => setItem(i, "line_total", parseNum(v))} mono disabled={!isUploader} />
+                  <Field label="Size" value={it.size ?? ""} onChange={v => setItem(i, "size", v || null)} disabled={!isUploader || !editing} />
+                  <Field label="Qty" value={qtyText[it.id] ?? ""} onChange={v => setQty(i, v)} mono disabled={!isUploader || !editing} placeholder="0" />
+                  <Field label="Unit Price" value={priceText[it.id] ?? ""} onChange={v => setUnitPrice(i, v)} mono disabled={!isUploader || !editing} placeholder="0.00" />
+                  <Field label="Line Total" value={it.line_total != null ? String(it.line_total) : ""} onChange={v => setItem(i, "line_total", parseNum(v))} mono disabled={!isUploader || !editing} />
                 </div>
               </div>
             ))}
-            {isUploader && (
+            {isUploader && editing && (
               <button onClick={addItem} className="text-sm text-teal hover:underline">+ Add item</button>
             )}
           </div>
@@ -530,7 +553,7 @@ export function OrderClient({
                 <div className="flex rounded-md border border-line-strong overflow-hidden text-xs">
                   <button
                     type="button"
-                    disabled={!isUploader}
+                    disabled={!isUploader || !editing}
                     onClick={() => setF("discount_type", "percentage")}
                     className={`px-2 py-1 transition-colors disabled:cursor-not-allowed ${
                       discountType === "percentage" ? "bg-teal text-white" : "hover:bg-paper"
@@ -540,7 +563,7 @@ export function OrderClient({
                   </button>
                   <button
                     type="button"
-                    disabled={!isUploader}
+                    disabled={!isUploader || !editing}
                     onClick={() => setF("discount_type", "flat")}
                     className={`px-2 py-1 border-l border-line-strong transition-colors disabled:cursor-not-allowed ${
                       discountType === "flat" ? "bg-teal text-white" : "hover:bg-paper"
@@ -553,7 +576,7 @@ export function OrderClient({
               <input
                 value={discountText}
                 onChange={e => setDiscountValue(e.target.value)}
-                disabled={!isUploader}
+                disabled={!isUploader || !editing}
                 placeholder="0"
                 inputMode="decimal"
                 className="w-24 rounded-md border border-line-strong bg-surface px-2 py-1 text-right font-mono text-sm outline-none focus:border-teal disabled:opacity-60 disabled:cursor-not-allowed"
@@ -563,7 +586,7 @@ export function OrderClient({
               <span>Total</span>
               <span className="font-mono">{money(itemsTotal)}</span>
             </div>
-            {isUploader && (
+            {isUploader && editing && (
               <button
                 type="button"
                 onClick={() => setF("mail_order_amount", itemsTotal)}
@@ -575,17 +598,21 @@ export function OrderClient({
           </div>
         </Section>
 
-        {/* Save button — uploader only */}
-        {isUploader && (
+        {/* Save button — uploader only, only while editing. Toast/error stay
+            visible even after a successful save flips the form back to the
+            read-only view. */}
+        {isUploader && (editing || toast || err) && (
           <div className="flex items-center gap-3">
-            <button
-              onClick={saveFormData}
-              disabled={saving}
-              className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-5 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
-            >
-              {saving && <Spinner />}
-              {saving ? "Saving…" : "Save"}
-            </button>
+            {editing && (
+              <button
+                onClick={saveFormData}
+                disabled={saving}
+                className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-5 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
+              >
+                {saving && <Spinner />}
+                {saving ? "Saving…" : "Save"}
+              </button>
+            )}
             {toast && <span className="text-sm text-verified">{toast}</span>}
             {err && <span className="text-sm text-postal">{err}</span>}
           </div>

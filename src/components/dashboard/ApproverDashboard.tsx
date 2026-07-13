@@ -1,8 +1,8 @@
 import Link from "next/link";
 import type { createClient } from "@/lib/supabase/server";
-import { CustomerLink } from "@/components/CustomerLink";
 import { RecentImportBanner } from "@/components/dashboard/RecentImportBanner";
-import { money, fmtDate, daysUntil } from "@/lib/format";
+import { ApproverQueueTable } from "@/components/dashboard/ApproverQueueTable";
+import { daysUntil } from "@/lib/format";
 import { ClockIcon, FinanceIcon, CheckCircleIcon, ArrowUpRightIcon } from "@/components/shell/icons";
 
 export async function ApproverDashboard({
@@ -83,32 +83,7 @@ export async function ApproverDashboard({
           <p className="text-sm text-ink-soft mt-1">All cheques and money orders are deposited or resolved.</p>
         </div>
       ) : (
-        <div className="rounded-xl border border-line bg-surface overflow-hidden shadow-card mb-6">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-line bg-paper/60">
-                <th className="eyebrow px-4 py-3 text-left">Form No</th>
-                <th className="eyebrow px-4 py-3 text-left">Customer</th>
-                <th className="eyebrow px-4 py-3 text-left">Payment</th>
-                <th className="eyebrow px-4 py-3 text-right">Amount</th>
-                <th className="eyebrow px-4 py-3 text-left">Received</th>
-              </tr>
-            </thead>
-            <tbody>
-              {queueRows.map(r => (
-                <tr key={r.id} className="border-b border-line last:border-0 hover:bg-paper/60 transition-colors cursor-pointer">
-                  <td className="px-4 py-3"><Link href={`/orders/${r.id}`} className="font-mono hover:text-teal">{r.form_no || "—"}</Link></td>
-                  <td className="px-4 py-3"><CustomerLink name={r.customer_name} email={r.email} id={r.id} /></td>
-                  <td className="px-4 py-3 eyebrow">
-                    {r.payment_method === "money_order" ? "Money Order" : r.payment_method === "cheque" ? "Cheque" : "—"}
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono">{money(r.mail_order_amount)}</td>
-                  <td className="px-4 py-3 font-mono">{fmtDate(r.created_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ApproverQueueTable rows={queueRows} />
       )}
 
       {refundExpiring.length > 0 && (

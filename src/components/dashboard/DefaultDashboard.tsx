@@ -1,14 +1,12 @@
 import Link from "next/link";
 import type { createClient } from "@/lib/supabase/server";
-import { EncashmentBadge, OrderBadge } from "@/components/StatusBadge";
-import { CustomerLink } from "@/components/CustomerLink";
 import { RecentImportBanner } from "@/components/dashboard/RecentImportBanner";
-import { money, fmtDate, timeAgo, daysUntil } from "@/lib/format";
+import { RecentOrdersTable } from "@/components/dashboard/RecentOrdersTable";
+import { fmtDate, timeAgo, daysUntil } from "@/lib/format";
 import {
   ClipboardIcon, ClockIcon, FinanceIcon, CheckCircleIcon, ArrowUpRightIcon,
   BoxIcon, UsersIcon, FileIcon, HeadsetIcon,
 } from "@/components/shell/icons";
-import type { EncashmentStatus, OrderStatus } from "@/lib/types";
 
 export async function DefaultDashboard({
   supabase, displayName, canUpload,
@@ -339,32 +337,7 @@ export async function DefaultDashboard({
           <p className="text-sm text-ink-soft mt-1">Upload a scan or import an Excel file to get started.</p>
         </div>
       ) : (
-        <div className="rounded-xl border border-line bg-surface overflow-hidden shadow-card">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-line bg-paper/60">
-                  <Th>Customer</Th>
-                  <Th>Date</Th>
-                  <Th right>Amount</Th>
-                  <Th>Cheque Deposit</Th>
-                  <Th>Order</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {recent.map((r) => (
-                  <tr key={r.id} className="border-b border-line last:border-0 hover:bg-paper/60 transition-colors">
-                    <Td><CustomerLink name={r.customer_name} email={r.email} id={r.id} /></Td>
-                    <Td mono>{fmtDate(r.date_received)}</Td>
-                    <Td right mono>{money(r.mail_order_amount)}</Td>
-                    <Td><EncashmentBadge status={r.encashment_status as EncashmentStatus} /></Td>
-                    <Td><OrderBadge status={r.order_status as OrderStatus} /></Td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <RecentOrdersTable rows={recent} />
       )}
     </div>
   );
@@ -379,22 +352,6 @@ function QuickChip({ href, label, icon: Icon }: { href: string; label: string; i
       <Icon className="w-3.5 h-3.5 text-ink-faint" />
       {label}
     </Link>
-  );
-}
-
-function Th({ children, right }: { children: React.ReactNode; right?: boolean }) {
-  return (
-    <th className={`eyebrow px-4 py-3 font-normal text-left whitespace-nowrap ${right ? "text-right" : ""}`}>
-      {children}
-    </th>
-  );
-}
-
-function Td({ children, mono, right }: { children: React.ReactNode; mono?: boolean; right?: boolean }) {
-  return (
-    <td className={`px-4 py-3 ${mono ? "font-mono" : ""} ${right ? "text-right" : ""}`}>
-      {children}
-    </td>
   );
 }
 

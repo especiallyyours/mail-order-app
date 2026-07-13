@@ -114,6 +114,7 @@ export interface MailOrderRow {
   refund_status: RefundStatus | null;
   date_refund_issued: string | null;
   refund_reaching_on: string | null;
+  form_saved_at: string | null;
   created_at: string;
   updated_at: string;
 }
