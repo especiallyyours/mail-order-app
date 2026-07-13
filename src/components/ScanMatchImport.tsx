@@ -13,6 +13,19 @@ type Result =
   | { status: "error"; filename: string; formNo?: string; error: string };
 
 const CONCURRENCY = 4;
+const SCAN_EXTENSIONS = new Set(["pdf", "png", "jpg", "jpeg", "webp"]);
+
+// Selecting a whole folder (webkitdirectory) ignores the input's `accept`
+// filter entirely, so anything sitting in that folder — a stray Excel
+// sheet, its "~$…" Office lock file, a .DS_Store — comes along for the
+// ride. Filter those out client-side instead of sending them to the server
+// just to bounce back as an error.
+function isScanFile(file: File): boolean {
+  const name = file.name.split(/[\\/]/).pop() ?? file.name;
+  if (name.startsWith("~$") || name.startsWith(".")) return false;
+  const ext = name.split(".").pop()?.toLowerCase();
+  return !!ext && SCAN_EXTENSIONS.has(ext);
+}
 
 export function ScanMatchImport() {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -23,6 +36,7 @@ export function ScanMatchImport() {
   // Kept alongside results so a failed file can be retried without having to
   // re-browse to the folder and re-pick it by hand.
   const [failedFiles, setFailedFiles] = useState<File[]>([]);
+  const [skippedCount, setSkippedCount] = useState(0);
 
   async function uploadOne(file: File): Promise<Result> {
     const form = new FormData();
@@ -65,11 +79,13 @@ export function ScanMatchImport() {
   }
 
   async function onFiles(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(e.target.files ?? []);
-    if (files.length === 0) return;
+    const allFiles = Array.from(e.target.files ?? []);
+    if (allFiles.length === 0) return;
+    const files = allFiles.filter(isScanFile);
     setResults(null);
     setFailedFiles([]);
-    await runBatch(files);
+    setSkippedCount(allFiles.length - files.length);
+    if (files.length > 0) await runBatch(files);
     e.target.value = "";
   }
 
@@ -103,17 +119,24 @@ export function ScanMatchImport() {
         {...{ webkitdirectory: "true" }}
       />
 
-      {results && !busy && (
+      {(results || skippedCount > 0) && !busy && (
         <div className="mt-3 rounded-lg border border-teal/30 bg-teal-tint px-4 py-3 flex items-start gap-2">
           <CheckCircleIcon className="w-4 h-4 text-verified shrink-0 mt-0.5" />
           <p className="text-sm text-ink">
-            <span className="font-medium">{matchedResults.length}</span> of{" "}
-            <span className="font-medium">{results.length}</span> scan{results.length === 1 ? "" : "s"} matched and attached.
-            {errors.length > 0 && (
-              <span className="text-postal"> {errors.length} failed</span>
+            {results && (
+              <>
+                <span className="font-medium">{matchedResults.length}</span> of{" "}
+                <span className="font-medium">{results.length}</span> scan{results.length === 1 ? "" : "s"} matched and attached.
+                {errors.length > 0 && (
+                  <span className="text-postal"> {errors.length} failed</span>
+                )}
+                {unmatched.length > 0 && (
+                  <span className="text-marigold"> {unmatched.length} had no matching order</span>
+                )}
+              </>
             )}
-            {unmatched.length > 0 && (
-              <span className="text-marigold"> {unmatched.length} had no matching order</span>
+            {skippedCount > 0 && (
+              <span className="text-ink-soft"> {skippedCount} non-scan file{skippedCount === 1 ? "" : "s"} in the folder skipped.</span>
             )}
             {" — "}
             <Link href="/orders" className="text-teal hover:underline">View Orders →</Link>

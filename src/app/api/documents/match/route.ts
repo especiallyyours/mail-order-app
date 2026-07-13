@@ -47,7 +47,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ status: "error", filename: file.name, error: "File must be under 25 MB." });
   }
 
-  const formNo = file.name.replace(/\.[^./]+$/, "").trim();
+  // When a whole folder is selected (webkitdirectory), file.name comes
+  // through as the relative path (e.g. "06_17_26/1514.pdf") rather than just
+  // the basename — strip any directory component before deriving the Form
+  // No, or every file in a subfolder fails to match.
+  const basename = file.name.split(/[\\/]/).pop()!;
+  const formNo = basename.replace(/\.[^./]+$/, "").trim();
 
   const admin = createAdminClient();
   const { data: order } = await admin
