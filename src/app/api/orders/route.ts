@@ -66,8 +66,20 @@ export async function DELETE(request: Request) {
   }
 
   const admin = createAdminClient();
+
+  // Capture file_path before the row is gone — it's the only place the
+  // storage path is recorded, and deleting the row without also removing
+  // the scan leaves the file orphaned in the bucket forever.
+  const { data: toDelete } = await admin.from("mail_orders").select("file_path").in("id", ids);
+  const filePaths = (toDelete ?? []).map(o => o.file_path).filter((p): p is string => !!p);
+
   const { error } = await admin.from("mail_orders").delete().in("id", ids);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  if (filePaths.length > 0) {
+    const { error: storageErr } = await admin.storage.from("scans").remove(filePaths);
+    if (storageErr) console.error("Failed to delete scan files from storage:", storageErr.message);
+  }
 
   await Promise.all(ids.map(id => deleteOrderRow(id).catch(err => console.error("Sheets delete failed:", err))));
 
