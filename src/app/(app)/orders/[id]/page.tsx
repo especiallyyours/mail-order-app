@@ -17,19 +17,20 @@ export default async function OrderPage({
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) return null;
 
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
 
-  const { data: order } = await supabase.from("mail_orders").select("*").eq("id", id).single();
+  // order/items/teammates depend only on the route param, and getUser()
+  // doesn't depend on any of them — all four fire together instead of one
+  // round trip after another.
+  const [{ data: { user } }, { data: order }, { data: items }, { data: teammates }] = await Promise.all([
+    supabase.auth.getUser(),
+    supabase.from("mail_orders").select("*").eq("id", id).single(),
+    supabase.from("order_items").select("*").eq("mail_order_id", id).order("position"),
+    supabase.from("profiles").select("id, full_name, email").order("full_name"),
+  ]);
   if (!order) notFound();
 
   const { data: profile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
   const role = (profile?.role ?? ["uploader"]) as UserRole[];
-
-  const { data: items } = await supabase
-    .from("order_items").select("*").eq("mail_order_id", id).order("position");
-
-  const { data: teammates } = await supabase
-    .from("profiles").select("id, full_name, email").order("full_name");
 
   // Signed URL for the scan
   let scanUrl: string | null = null;

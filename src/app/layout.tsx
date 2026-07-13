@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import {
   Poppins,
   IBM_Plex_Mono,
   Cinzel,
 } from "next/font/google";
+import { NavigationProgress } from "@/components/shell/NavigationProgress";
 import "./globals.css";
 
 // Cinzel is a Trajan-style Roman-capitals face that matches the
@@ -47,7 +49,12 @@ export default function RootLayout({
       lang="en"
       className={`${cinzel.variable} ${poppins.variable} ${plexMono.variable} h-full`}
     >
-      <body className="min-h-full">{children}</body>
+      <body className="min-h-full">
+        <Suspense fallback={null}>
+          <NavigationProgress />
+        </Suspense>
+        {children}
+      </body>
     </html>
   );
 }
