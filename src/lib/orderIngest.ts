@@ -26,6 +26,16 @@ export function extOf(name: string, mime: string) {
   return mime.split("/")[1] ?? "bin";
 }
 
+// Scans are named after the Form No by convention (e.g. "1519.pdf") — the
+// same convention ScanMatchImport relies on to attach a scan to an existing
+// order by filename. Deriving Form No from the filename here too means a
+// brand-new order gets a reliable Form No instantly, instead of waiting on
+// (and trusting) the AI to read handwriting off the document.
+export function formNoFromFilename(name: string): string {
+  const basename = name.split(/[\\/]/).pop() ?? name;
+  return basename.replace(/\.[^./]+$/, "").trim();
+}
+
 export interface SaveScanInput {
   bytes: Buffer;
   mimeType: string;
@@ -70,6 +80,7 @@ export async function saveScanAsOrder(input: SaveScanInput): Promise<SaveScanRes
     extraction_status: "pending",
     encashment_status: "pending",
     order_status: "pending",
+    form_no: formNoFromFilename(originalFilename),
   });
   if (insertErr) {
     throw new OrderIngestError(500, insertErr.message);
@@ -106,7 +117,9 @@ export async function finalizeOrderExtraction(input: {
       await admin.from("mail_orders").update({
         extraction_status: "done",
         date_received: extracted.date_received,
-        form_no: extracted.form_no,
+        // form_no is intentionally not overwritten here — it's set from the
+        // filename at upload time (formNoFromFilename above), which is more
+        // reliable than the AI reading handwriting off the form.
         customer_name: extracted.customer_name,
         phone: extracted.phone,
         email: extracted.email,
