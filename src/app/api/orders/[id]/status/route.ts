@@ -79,13 +79,24 @@ export async function POST(
         { status: 422 }
       );
     }
+    // Reaching 'ordered' must go through the "shopify" type instead, so
+    // Items Ordered / Shopify Order # / Remarks are always captured at the
+    // moment an order is placed rather than possibly skipped via this
+    // simpler status-only path.
+    if (newOrderStatus === "ordered" && order.order_status !== "ordered") {
+      return NextResponse.json(
+        { error: "Use the Order Placement panel to mark an order as placed." },
+        { status: 422 }
+      );
+    }
     updateData = { order_status: newOrderStatus };
     auditAction = `order_${newOrderStatus}`;
   }
 
-  // --- Shopify fields update (order_manager + admin) ---
+  // --- Shopify fields update (order_manager + admin; also the uploader
+  // themselves for a card-ready order, same exception as the "order" type) ---
   if (body.type === "shopify") {
-    if (!hasRole(roles, "order_manager")) {
+    if (!hasRole(roles, "order_manager") && !(cardPaymentReady && hasRole(roles, "uploader"))) {
       return NextResponse.json({ error: "Not authorised to update Shopify fields." }, { status: 403 });
     }
     // Same gate as the 'order' type: cannot mark ordered until payment is deposited or encashed.
@@ -99,6 +110,7 @@ export async function POST(
       shopify_order_number: body.payload.shopify_order_number ?? null,
       items_ordered: body.payload.items_ordered ?? null,
       shopify_order_value: body.payload.shopify_order_value ?? null,
+      order_placement_remarks: body.payload.order_placement_remarks ?? null,
       order_status: "ordered",
     };
     auditAction = "shopify_updated";

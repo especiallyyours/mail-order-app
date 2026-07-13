@@ -108,6 +108,7 @@ export interface MailOrderRow {
   shopify_order_number: string | null;
   items_ordered: string | null;
   shopify_order_value: number | null;
+  order_placement_remarks: string | null;
   refund_amount: number | null;
   refund_confirmation: string | null;
   refund_status: RefundStatus | null;
