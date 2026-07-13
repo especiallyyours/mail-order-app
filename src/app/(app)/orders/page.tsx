@@ -19,12 +19,6 @@ export default async function OrdersPage({
 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  const { data: profile } = await supabase
-    .from("profiles").select("role").eq("id", user!.id).single();
-  const roles = profile?.role ?? ["uploader"];
-
-  const { data: teammates } = await supabase
-    .from("profiles").select("id, full_name, email").order("full_name");
 
   let query = supabase
     .from("mail_orders")
@@ -44,7 +38,13 @@ export default async function OrdersPage({
 
   query = query.range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
 
-  const { data: orders, count } = await query;
+  // Independent reads — fire together instead of one round trip after another.
+  const [{ data: profile }, { data: teammates }, { data: orders, count }] = await Promise.all([
+    supabase.from("profiles").select("role").eq("id", user!.id).single(),
+    supabase.from("profiles").select("id, full_name, email").order("full_name"),
+    query,
+  ]);
+  const roles = profile?.role ?? ["uploader"];
   const rows = orders ?? [];
   const total = count ?? 0;
   const canUpload = hasRole(roles, "uploader");
