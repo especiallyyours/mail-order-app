@@ -17,15 +17,20 @@ const ITEMS_SHEET = "OrderItems";
 // need for a stable ID column since it's a one-shot download, but the Sheet
 // needs one to know which row to update) and a trailing "Updated At" for
 // eyeballing sync freshness in the Sheet itself.
+// "Credit Card CVV" is appended at the end rather than next to "Credit Card
+// Number" — this array's positions must stay stable for every column that
+// existed before it, since values.update() writes each order's row back by
+// position and older un-resynced rows in the live Sheet would otherwise
+// silently shift under a renumbered header.
 const ORDERS_HEADERS = [
   "Order ID", "Form No", "Date Received", "Customer Name", "Phone", "Email",
   "Address", "City", "State", "Zip",
-  "Payment Method", "Credit Card Last 4", "Money Order #", "Cheque #", "Amount Received",
+  "Payment Method", "Credit Card Number", "Money Order #", "Cheque #", "Amount Received",
   "Mail Order Amount", "Promo Code",
   "Encashment Status", "Date Deposited", "Date Encashed",
   "Order Status", "Shopify Order #", "Items Ordered", "Shopify Order Value",
   "Refund Amount", "Refund Status", "Date Refund Issued", "Refund Reaching On",
-  "Entry Mode", "Created At", "Updated At",
+  "Entry Mode", "Created At", "Updated At", "Credit Card CVV",
 ] as const;
 
 const ITEMS_HEADERS = [
@@ -93,12 +98,12 @@ function orderToRow(order: Record<string, unknown>): unknown[] {
   return [
     order.id, order.form_no, order.date_received, order.customer_name, order.phone, order.email,
     order.address, order.city, order.state, order.zip,
-    order.payment_method, order.credit_card_last4, order.money_order_number, order.cheque_number, order.amount_received,
+    order.payment_method, order.credit_card_number, order.money_order_number, order.cheque_number, order.amount_received,
     order.mail_order_amount, order.promo_code,
     order.encashment_status, order.date_deposited, order.date_encashed,
     order.order_status, order.shopify_order_number, order.items_ordered, order.shopify_order_value,
     order.refund_amount, order.refund_status, order.date_refund_issued, order.refund_reaching_on,
-    order.entry_mode, order.created_at, order.updated_at,
+    order.entry_mode, order.created_at, order.updated_at, order.credit_card_cvv,
   ];
 }
 

@@ -21,8 +21,9 @@ export interface ExtractedOrder {
   state: string | null;
   zip: string | null;
   payment_method: PaymentMethod | null;
-  credit_card_last4: string | null;
+  credit_card_number: string | null;
   credit_card_expiry: string | null;
+  credit_card_cvv: string | null;
   money_order_number: string | null;
   cheque_number: string | null;
   amount_received: number | null;
@@ -46,8 +47,9 @@ Respond with ONLY a single JSON object — no markdown fences, no prose before o
   "state": string | null,
   "zip": string | null,
   "payment_method": "credit_card" | "money_order" | "cheque" | null,
-  "credit_card_last4": string | null,
+  "credit_card_number": string | null,   // the full card number, every digit, not just the last 4
   "credit_card_expiry": string | null,
+  "credit_card_cvv": string | null,      // the 3-4 digit security code, if written on the form
   "money_order_number": string | null,
   "cheque_number": string | null,
   "amount_received": number | null,   // amount written on the cheque or money order
@@ -58,7 +60,7 @@ Respond with ONLY a single JSON object — no markdown fences, no prose before o
   ]
 }
 
-Leave a field null if it is not present, blank, or illegible — never guess. Amounts must be plain numbers with no currency symbol or commas. List every line item the customer ordered.`;
+Leave a field null if it is not present, blank, or illegible — never guess. Amounts must be plain numbers with no currency symbol or commas. Card number and CVV must be digits only, no spaces or dashes. List every line item the customer ordered.`;
 
 function parseJson(text: string): ExtractedOrder | null {
   const trimmed = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");

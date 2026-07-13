@@ -38,6 +38,8 @@ export type RefundStatus =
 
 export type EntryMode = "manual" | "imported";
 
+export type ExtractionStatus = "pending" | "done" | "failed";
+
 export interface Profile {
   id: string;
   full_name: string | null;
@@ -77,6 +79,7 @@ export interface MailOrderRow {
   original_filename: string | null;
   mime_type: string | null;
   entry_mode: EntryMode;
+  extraction_status: ExtractionStatus;
   date_received: string | null;
   form_no: string | null;
   customer_name: string | null;
@@ -87,17 +90,21 @@ export interface MailOrderRow {
   state: string | null;
   zip: string | null;
   payment_method: PaymentMethod | null;
-  credit_card_last4: string | null;
+  credit_card_number: string | null;
   credit_card_expiry: string | null;
+  credit_card_cvv: string | null;
   money_order_number: string | null;
   cheque_number: string | null;
   amount_received: number | null;
   mail_order_amount: number | null;
+  discount_type: "percentage" | "flat" | null;
+  discount_value: number | null;
   promo_code: string | null;
   encashment_status: EncashmentStatus;
   date_deposited: string | null;
   date_encashed: string | null;
   order_status: OrderStatus;
+  assignee_id: string | null;
   shopify_order_number: string | null;
   items_ordered: string | null;
   shopify_order_value: number | null;

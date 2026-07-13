@@ -9,13 +9,10 @@ export const dynamic = "force-dynamic";
 
 export default async function OrderPage({
   params,
-  searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ extracted?: string }>;
 }) {
   const { id } = await params;
-  const { extracted } = await searchParams;
 
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) return null;
 
@@ -30,6 +27,9 @@ export default async function OrderPage({
 
   const { data: items } = await supabase
     .from("order_items").select("*").eq("mail_order_id", id).order("position");
+
+  const { data: teammates } = await supabase
+    .from("profiles").select("id, full_name, email").order("full_name");
 
   // Signed URL for the scan
   let scanUrl: string | null = null;
@@ -49,18 +49,13 @@ export default async function OrderPage({
         </span>
       </div>
 
-      {extracted === "1" && (
-        <div className="mb-5 rounded-lg border border-teal/30 bg-teal-tint px-4 py-3 text-sm text-ink">
-          Auto-filled from the scan by AI — please review the fields below before saving.
-        </div>
-      )}
-
       <OrderClient
         order={order}
         orderItems={items ?? []}
         scanUrl={scanUrl}
         role={role}
         userId={user!.id}
+        teammates={teammates ?? []}
       />
     </div>
   );

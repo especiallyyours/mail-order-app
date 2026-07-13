@@ -8,11 +8,11 @@ import { RemarksThread } from "@/components/RemarksThread";
 import { ItemSearchInput } from "@/components/ItemSearchInput";
 import { HelpTip } from "@/components/HelpTip";
 import { Spinner } from "@/components/Spinner";
-import { EncashmentBadge, OrderBadge, RefundBadge } from "@/components/StatusBadge";
+import { EncashmentBadge, OrderBadge, RefundBadge, ExtractionBadge } from "@/components/StatusBadge";
 import { money, fmtDate, daysUntil, hasRole, nextStepLabel } from "@/lib/format";
 import type {
   UserRole, MailOrderRow, OrderItemRow, PaymentMethod,
-  EncashmentStatus, OrderStatus, RefundStatus, CxStatus, ItemRow,
+  EncashmentStatus, OrderStatus, RefundStatus, ExtractionStatus, CxStatus, ItemRow,
 } from "@/lib/types";
 
 // ─── helpers ───────────────────────────────────────────────────────────────
@@ -43,6 +43,47 @@ function Field({
         placeholder={placeholder}
         className={`w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${mono ? "font-mono" : ""}`}
       />
+    </label>
+  );
+}
+
+// Masked by default (type="password") since this holds a full card number or
+// CVV — a reveal toggle lets an uploader check/correct it without it being
+// visible at a glance to anyone walking past the screen.
+function SecretField({
+  label, value, onChange, disabled, placeholder, maxLength, numeric, span2,
+}: {
+  label: string; value: string; onChange?: (v: string) => void;
+  disabled?: boolean; placeholder?: string; maxLength?: number; numeric?: boolean; span2?: boolean;
+}) {
+  const [revealed, setRevealed] = useState(false);
+  return (
+    <label className={`block ${span2 ? "col-span-2" : ""}`}>
+      <span className="eyebrow mb-1 flex items-center gap-1.5">{label}</span>
+      <div className="relative">
+        <input
+          type={revealed ? "text" : "password"}
+          value={value}
+          onChange={(e) => {
+            const v = numeric ? e.target.value.replace(/\D/g, "").slice(0, maxLength) : e.target.value;
+            onChange?.(v);
+          }}
+          disabled={disabled}
+          placeholder={placeholder}
+          maxLength={maxLength}
+          inputMode={numeric ? "numeric" : undefined}
+          autoComplete="off"
+          className="w-full rounded-md border border-line-strong bg-surface pl-2.5 pr-12 py-1.5 text-sm font-mono outline-none focus:border-teal transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+        />
+        <button
+          type="button"
+          onClick={() => setRevealed(r => !r)}
+          tabIndex={-1}
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink text-xs px-1"
+        >
+          {revealed ? "Hide" : "Show"}
+        </button>
+      </div>
     </label>
   );
 }
@@ -83,12 +124,15 @@ export function OrderClient({
   orderItems: initialItems,
   scanUrl,
   role,
+  userId,
+  teammates,
 }: {
   order: MailOrderRow;
   orderItems: OrderItemRow[];
   scanUrl: string | null;
   role: UserRole[];
   userId: string;
+  teammates: { id: string; full_name: string | null; email: string | null }[];
 }) {
   const router = useRouter();
   const [order, setOrder] = useState<MailOrderRow>(initialOrder);
@@ -102,6 +146,9 @@ export function OrderClient({
   );
   const [priceText, setPriceText] = useState<Record<string, string>>(() =>
     Object.fromEntries(initialItems.map(it => [it.id, it.unit_price != null ? String(it.unit_price) : ""]))
+  );
+  const [discountText, setDiscountText] = useState(
+    initialOrder.discount_value != null ? String(initialOrder.discount_value) : ""
   );
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -128,6 +175,31 @@ export function OrderClient({
       : null;
   const mismatchDiff = mismatch ? Math.abs((paymentAmount ?? 0) - (orderAmt ?? 0)) : 0;
 
+  // ── payment summary (subtotal / discount / total) ───────────────────────
+  const itemsSubtotal = items.reduce(
+    (sum, it) => sum + (it.line_total ?? (it.qty ?? 0) * (it.unit_price ?? 0)), 0
+  );
+  const discountType = order.discount_type ?? "percentage";
+  const discountAmount = discountType === "flat"
+    ? (order.discount_value ?? 0)
+    : itemsSubtotal * ((order.discount_value ?? 0) / 100);
+  const itemsTotal = Math.max(0, itemsSubtotal - discountAmount);
+
+  function setDiscountValue(text: string) {
+    setDiscountText(text);
+    setF("discount_value", parseNum(text));
+  }
+
+  // ── credit-card fast path ────────────────────────────────────────────────
+  // A card payment where the uploader already captured the full number and
+  // CVV can be charged directly — there's no cheque/money order to deposit,
+  // so it shouldn't sit waiting on the encashment approver. The uploader can
+  // take it straight to "Order Placed" themselves.
+  const cardPaymentReady =
+    order.payment_method === "credit_card" &&
+    !!order.credit_card_number &&
+    !!order.credit_card_cvv;
+
   // ── save form data (uploader) ────────────────────────────────────────────
   async function saveFormData() {
     setSaving(true); setErr(null); setToast(null);
@@ -142,12 +214,15 @@ export function OrderClient({
       state: order.state,
       zip: order.zip,
       payment_method: order.payment_method,
-      credit_card_last4: order.credit_card_last4,
+      credit_card_number: order.credit_card_number,
       credit_card_expiry: order.credit_card_expiry,
+      credit_card_cvv: order.credit_card_cvv,
       money_order_number: order.money_order_number,
       cheque_number: order.cheque_number,
       amount_received: order.amount_received,
       mail_order_amount: order.mail_order_amount,
+      discount_type: order.discount_type,
+      discount_value: order.discount_value,
       promo_code: order.promo_code,
     };
     const res = await fetch(`/api/orders/${order.id}/save`, {
@@ -207,7 +282,7 @@ export function OrderClient({
     setPriceText(prev => ({ ...prev, [items[i].id]: item.last_price != null ? String(item.last_price) : prev[items[i].id] }));
   }
 
-  const encClear = order.encashment_status === "deposited" || order.encashment_status === "encashed";
+  const encClear = cardPaymentReady || order.encashment_status === "deposited" || order.encashment_status === "encashed";
   const refundExpiry = daysUntil(order.refund_reaching_on);
 
   return (
@@ -234,6 +309,12 @@ export function OrderClient({
         {/* Status — visible to every role; only editable via the gated panels below */}
         <Section title="Status">
           <div className="grid grid-cols-2 gap-2.5">
+            {order.extraction_status !== "done" && (
+              <div className="col-span-2">
+                <span className="eyebrow block mb-1.5">AI Reading</span>
+                <ExtractionBadge status={order.extraction_status as ExtractionStatus} />
+              </div>
+            )}
             <div>
               <span className="eyebrow block mb-1.5">Cheque Deposit Status</span>
               <EncashmentBadge status={order.encashment_status as EncashmentStatus} />
@@ -255,6 +336,10 @@ export function OrderClient({
             </p>
           )}
         </Section>
+
+        {/* Assignee — whose desk this order is on; any signed-in teammate
+            may assign/reassign, independent of role-based editing rights */}
+        <AssigneePanel order={order} userId={userId} teammates={teammates} />
 
         {/* Refund expiry warning */}
         {refundExpiry !== null && refundExpiry <= 30 && refundExpiry >= 0 && (
@@ -320,8 +405,23 @@ export function OrderClient({
 
             {order.payment_method === "credit_card" && (
               <>
-                <Field label="Card Last 4" value={order.credit_card_last4 ?? ""} onChange={v => setF("credit_card_last4", v || null)} mono disabled={!isUploader} />
+                <SecretField
+                  label="Credit Card Number"
+                  value={order.credit_card_number ?? ""}
+                  onChange={v => setF("credit_card_number", v || null)}
+                  disabled={!isUploader}
+                  span2
+                />
                 <Field label="Expiry" value={order.credit_card_expiry ?? ""} onChange={v => setF("credit_card_expiry", v || null)} mono disabled={!isUploader} placeholder="MM/YY" />
+                <SecretField
+                  label="CVV"
+                  value={order.credit_card_cvv ?? ""}
+                  onChange={v => setF("credit_card_cvv", v || null)}
+                  disabled={!isUploader}
+                  placeholder="123"
+                  maxLength={4}
+                  numeric
+                />
               </>
             )}
             {order.payment_method === "money_order" && (
@@ -410,6 +510,67 @@ export function OrderClient({
           </div>
         </Section>
 
+        {/* Payment Summary — subtotal from the items above, an optional
+            discount (percentage or flat), and the resulting total. Purely a
+            calculator; "Mail Order Amount" above stays the field of record
+            since imported orders often have no priced line items to sum. */}
+        <Section title="Payment Summary">
+          <div className="space-y-2 text-sm">
+            <div className="flex items-center justify-between">
+              <span className="text-ink-soft">Subtotal · {items.length} item{items.length === 1 ? "" : "s"}</span>
+              <span className="font-mono">{money(itemsSubtotal)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-ink-soft">Discount</span>
+                <div className="flex rounded-md border border-line-strong overflow-hidden text-xs">
+                  <button
+                    type="button"
+                    disabled={!isUploader}
+                    onClick={() => setF("discount_type", "percentage")}
+                    className={`px-2 py-1 transition-colors disabled:cursor-not-allowed ${
+                      discountType === "percentage" ? "bg-teal text-white" : "hover:bg-paper"
+                    }`}
+                  >
+                    %
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!isUploader}
+                    onClick={() => setF("discount_type", "flat")}
+                    className={`px-2 py-1 border-l border-line-strong transition-colors disabled:cursor-not-allowed ${
+                      discountType === "flat" ? "bg-teal text-white" : "hover:bg-paper"
+                    }`}
+                  >
+                    $
+                  </button>
+                </div>
+              </div>
+              <input
+                value={discountText}
+                onChange={e => setDiscountValue(e.target.value)}
+                disabled={!isUploader}
+                placeholder="0"
+                inputMode="decimal"
+                className="w-24 rounded-md border border-line-strong bg-surface px-2 py-1 text-right font-mono text-sm outline-none focus:border-teal disabled:opacity-60 disabled:cursor-not-allowed"
+              />
+            </div>
+            <div className="flex items-center justify-between pt-2 border-t border-line font-medium">
+              <span>Total</span>
+              <span className="font-mono">{money(itemsTotal)}</span>
+            </div>
+            {isUploader && (
+              <button
+                type="button"
+                onClick={() => setF("mail_order_amount", itemsTotal)}
+                className="text-xs text-teal hover:underline"
+              >
+                Use as Mail Order Amount →
+              </button>
+            )}
+          </div>
+        </Section>
+
         {/* Save button — uploader only */}
         {isUploader && (
           <div className="flex items-center gap-3">
@@ -428,12 +589,16 @@ export function OrderClient({
 
         {/* ── SECTION B: Workflow (role-gated) ─────────────────────────── */}
 
-        {/* Check/Encashment Approver panel */}
-        {isApprover && <EncashmentPanel order={order} />}
+        {/* Check/Encashment Approver panel — not needed for a credit card
+            order where the full number + CVV are already on file, since
+            there's no cheque/money order to deposit */}
+        {isApprover && !cardPaymentReady && <EncashmentPanel order={order} />}
 
         {/* Order Status — visible to every role; only order_manager/admin can
-            edit it, and only once Cheque Deposit Status is cleared */}
-        <OrderStatusPanel order={order} canEdit={isOrderManager} encClear={encClear} />
+            edit it, and only once Cheque Deposit Status is cleared. A
+            card-ready order skips that wait and lets the uploader place it
+            themselves. */}
+        <OrderStatusPanel order={order} canEdit={isOrderManager || (cardPaymentReady && isUploader)} encClear={encClear} />
 
         {/* Refund panel (approver) */}
         {isApprover && (
@@ -465,6 +630,57 @@ export function OrderClient({
 }
 
 // ─── sub-panels ─────────────────────────────────────────────────────────────
+
+function AssigneePanel({
+  order, userId, teammates,
+}: {
+  order: MailOrderRow;
+  userId: string;
+  teammates: { id: string; full_name: string | null; email: string | null }[];
+}) {
+  const router = useRouter();
+  const [assigneeId, setAssigneeId] = useState(order.assignee_id ?? "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function assign(next: string) {
+    const prev = assigneeId;
+    setAssigneeId(next);
+    setBusy(true); setErr(null);
+    const result = await updateOrderStatus(order.id, "assignee", { assignee_id: next || null });
+    setBusy(false);
+    if (!result.ok) { setErr(result.error); setAssigneeId(prev); return; }
+    router.refresh();
+  }
+
+  return (
+    <Section
+      title="Assigned To"
+      action={assigneeId !== userId && (
+        <button
+          onClick={() => assign(userId)}
+          disabled={busy}
+          className="text-xs font-medium text-teal hover:underline disabled:opacity-60"
+        >
+          Assign to me
+        </button>
+      )}
+    >
+      <select
+        value={assigneeId}
+        onChange={e => assign(e.target.value)}
+        disabled={busy}
+        className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal disabled:opacity-60 disabled:cursor-not-allowed"
+      >
+        <option value="">Unassigned</option>
+        {teammates.map(t => (
+          <option key={t.id} value={t.id}>{t.full_name || t.email || "Someone"}</option>
+        ))}
+      </select>
+      {err && <p className="text-sm text-postal mt-1.5">{err}</p>}
+    </Section>
+  );
+}
 
 function EncashmentPanel({ order }: { order: MailOrderRow }) {
   const router = useRouter();

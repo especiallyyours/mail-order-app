@@ -30,6 +30,7 @@ drop type if exists public.order_status       cascade;
 drop type if exists public.cx_status          cascade;
 drop type if exists public.refund_status      cascade;
 drop type if exists public.entry_mode         cascade;
+drop type if exists public.extraction_status  cascade;
 
 -- ---------------------------------------------------------------------------
 -- 1. Enums
@@ -84,6 +85,12 @@ create type public.refund_status as enum (
 create type public.entry_mode as enum (
   'manual',
   'imported'
+);
+
+create type public.extraction_status as enum (
+  'pending',
+  'done',
+  'failed'
 );
 
 -- ---------------------------------------------------------------------------
@@ -179,6 +186,7 @@ create table public.mail_orders (
   original_filename    text,
   mime_type            text,
   entry_mode           public.entry_mode not null default 'manual',
+  extraction_status    public.extraction_status not null default 'pending',
   import_batch_id      uuid references public.import_batches (id) on delete set null,
 
   -- form fields (filled by uploader from the physical form)
@@ -194,14 +202,17 @@ create table public.mail_orders (
 
   -- payment
   payment_method       public.payment_method,
-  credit_card_last4    text,
+  credit_card_number   text,
   credit_card_expiry   text,
+  credit_card_cvv      text,
   money_order_number   text,
   cheque_number        text,
   amount_received      numeric(12,2),  -- amount on the cheque or money order (used for mismatch detection)
 
   -- order details
   mail_order_amount    numeric(12,2),
+  discount_type        text check (discount_type in ('percentage', 'flat')),
+  discount_value       numeric(12,2),
   promo_code           text,
 
   -- workflow fields (updated progressively by other roles)
@@ -209,6 +220,11 @@ create table public.mail_orders (
   date_deposited       date,
   date_encashed        date,
   order_status         public.order_status not null default 'pending',
+
+  -- current owner — whoever it's "on the desk of" right now, not a
+  -- permissions gate (any signed-in teammate may assign/reassign). Distinct
+  -- from role-based editing rights, which are unaffected by this field.
+  assignee_id          uuid references auth.users (id) on delete set null,
 
   -- shopify fields (filled by order manager)
   shopify_order_number text,
@@ -234,6 +250,7 @@ create index mail_orders_encashment_idx  on public.mail_orders (encashment_statu
 create index mail_orders_created_idx     on public.mail_orders (created_at desc);
 create index mail_orders_form_no_idx     on public.mail_orders (form_no);
 create index mail_orders_customer_idx    on public.mail_orders (lower(customer_name));
+create index mail_orders_assignee_idx    on public.mail_orders (assignee_id);
 create index mail_orders_import_batch_idx on public.mail_orders (import_batch_id);
 
 -- ---------------------------------------------------------------------------

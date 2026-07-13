@@ -3,6 +3,7 @@ import type {
   OrderStatus,
   CxStatus,
   RefundStatus,
+  ExtractionStatus,
   UserRole,
 } from "./types";
 
@@ -77,6 +78,14 @@ export const REFUND_META: Record<RefundStatus, { label: string; className: strin
   claimed:              { label: "Claimed",              className: "bg-verified-tint text-verified" },
   expired:              { label: "Expired",              className: "bg-postal-tint text-postal" },
   returned_to_company:  { label: "Returned to Company",  className: "bg-line text-ink-soft" },
+};
+
+// "done" (the common case — AI filled the fields successfully) renders no
+// badge at all; only the exceptions worth a reviewer's attention show one.
+export const EXTRACTION_META: Record<ExtractionStatus, { label: string; className: string } | null> = {
+  pending: { label: "Reading…",             className: "bg-line text-ink-soft" },
+  failed:  { label: "Needs Manual Review",  className: "bg-postal-tint text-postal" },
+  done:    null,
 };
 
 // Plain-language "what happens next" for the order's current state — shown in
