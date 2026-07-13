@@ -15,7 +15,7 @@ function esc(v: unknown): string {
 const HEADERS = [
   "Form No", "Date Received", "Customer Name", "Phone", "Email",
   "Address", "City", "State", "Zip",
-  "Payment Method", "Credit Card Last 4", "Money Order #", "Cheque #", "Amount Received",
+  "Payment Method", "Credit Card Number", "Credit Card CVV", "Money Order #", "Cheque #", "Amount Received",
   "Mail Order Amount", "Promo Code",
   "Encashment Status", "Date Deposited", "Date Encashed",
   "Order Status", "Shopify Order #", "Items Ordered", "Shopify Order Value",
@@ -38,7 +38,7 @@ export async function GET() {
   const rows = (data ?? []).map(r => [
     r.form_no, r.date_received, r.customer_name, r.phone, r.email,
     r.address, r.city, r.state, r.zip,
-    r.payment_method, r.credit_card_last4, r.money_order_number, r.cheque_number, r.amount_received,
+    r.payment_method, r.credit_card_number, r.credit_card_cvv, r.money_order_number, r.cheque_number, r.amount_received,
     r.mail_order_amount, r.promo_code,
     r.encashment_status, r.date_deposited, r.date_encashed,
     r.order_status, r.shopify_order_number, r.items_ordered, r.shopify_order_value,

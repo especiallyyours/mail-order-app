@@ -47,6 +47,47 @@ function Field({
   );
 }
 
+// Masked by default (type="password") since this holds a full card number or
+// CVV — a reveal toggle lets an uploader check/correct it without it being
+// visible at a glance to anyone walking past the screen.
+function SecretField({
+  label, value, onChange, disabled, placeholder, maxLength, numeric, span2,
+}: {
+  label: string; value: string; onChange?: (v: string) => void;
+  disabled?: boolean; placeholder?: string; maxLength?: number; numeric?: boolean; span2?: boolean;
+}) {
+  const [revealed, setRevealed] = useState(false);
+  return (
+    <label className={`block ${span2 ? "col-span-2" : ""}`}>
+      <span className="eyebrow mb-1 flex items-center gap-1.5">{label}</span>
+      <div className="relative">
+        <input
+          type={revealed ? "text" : "password"}
+          value={value}
+          onChange={(e) => {
+            const v = numeric ? e.target.value.replace(/\D/g, "").slice(0, maxLength) : e.target.value;
+            onChange?.(v);
+          }}
+          disabled={disabled}
+          placeholder={placeholder}
+          maxLength={maxLength}
+          inputMode={numeric ? "numeric" : undefined}
+          autoComplete="off"
+          className="w-full rounded-md border border-line-strong bg-surface pl-2.5 pr-12 py-1.5 text-sm font-mono outline-none focus:border-teal transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+        />
+        <button
+          type="button"
+          onClick={() => setRevealed(r => !r)}
+          tabIndex={-1}
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink text-xs px-1"
+        >
+          {revealed ? "Hide" : "Show"}
+        </button>
+      </div>
+    </label>
+  );
+}
+
 // Shared fetch helper for the workflow panels below — each panel owns its
 // own busy/toast/error state so submitting one never visually affects another
 // (previously all four panels shared one `saving` boolean from the parent,
@@ -145,8 +186,9 @@ export function OrderClient({
       state: order.state,
       zip: order.zip,
       payment_method: order.payment_method,
-      credit_card_last4: order.credit_card_last4,
+      credit_card_number: order.credit_card_number,
       credit_card_expiry: order.credit_card_expiry,
+      credit_card_cvv: order.credit_card_cvv,
       money_order_number: order.money_order_number,
       cheque_number: order.cheque_number,
       amount_received: order.amount_received,
@@ -333,8 +375,23 @@ export function OrderClient({
 
             {order.payment_method === "credit_card" && (
               <>
-                <Field label="Card Last 4" value={order.credit_card_last4 ?? ""} onChange={v => setF("credit_card_last4", v || null)} mono disabled={!isUploader} />
+                <SecretField
+                  label="Credit Card Number"
+                  value={order.credit_card_number ?? ""}
+                  onChange={v => setF("credit_card_number", v || null)}
+                  disabled={!isUploader}
+                  span2
+                />
                 <Field label="Expiry" value={order.credit_card_expiry ?? ""} onChange={v => setF("credit_card_expiry", v || null)} mono disabled={!isUploader} placeholder="MM/YY" />
+                <SecretField
+                  label="CVV"
+                  value={order.credit_card_cvv ?? ""}
+                  onChange={v => setF("credit_card_cvv", v || null)}
+                  disabled={!isUploader}
+                  placeholder="123"
+                  maxLength={4}
+                  numeric
+                />
               </>
             )}
             {order.payment_method === "money_order" && (

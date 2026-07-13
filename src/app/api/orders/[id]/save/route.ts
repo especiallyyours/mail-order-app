@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 const TRACKED_FIELDS = [
   "date_received", "form_no", "customer_name", "phone", "email",
   "address", "city", "state", "zip", "payment_method",
-  "credit_card_last4", "credit_card_expiry", "money_order_number",
+  "credit_card_number", "credit_card_expiry", "credit_card_cvv", "money_order_number",
   "cheque_number", "amount_received", "mail_order_amount", "promo_code",
 ] as const;
 

@@ -90,8 +90,9 @@ export interface MailOrderRow {
   state: string | null;
   zip: string | null;
   payment_method: PaymentMethod | null;
-  credit_card_last4: string | null;
+  credit_card_number: string | null;
   credit_card_expiry: string | null;
+  credit_card_cvv: string | null;
   money_order_number: string | null;
   cheque_number: string | null;
   amount_received: number | null;

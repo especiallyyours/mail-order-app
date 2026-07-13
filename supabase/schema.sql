@@ -202,8 +202,9 @@ create table public.mail_orders (
 
   -- payment
   payment_method       public.payment_method,
-  credit_card_last4    text,
+  credit_card_number   text,
   credit_card_expiry   text,
+  credit_card_cvv      text,
   money_order_number   text,
   cheque_number        text,
   amount_received      numeric(12,2),  -- amount on the cheque or money order (used for mismatch detection)

@@ -1,8 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Spinner } from "@/components/Spinner";
+import { CheckCircleIcon } from "@/components/shell/icons";
 
 type Result =
   | { status: "matched"; filename: string; formNo: string; orderId: string }
@@ -18,6 +20,9 @@ export function ScanMatchImport() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [results, setResults] = useState<Result[] | null>(null);
+  // Kept alongside results so a failed file can be retried without having to
+  // re-browse to the folder and re-pick it by hand.
+  const [failedFiles, setFailedFiles] = useState<File[]>([]);
 
   async function uploadOne(file: File): Promise<Result> {
     const form = new FormData();
@@ -32,35 +37,51 @@ export function ScanMatchImport() {
     }
   }
 
-  async function onFiles(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(e.target.files ?? []);
-    if (files.length === 0) return;
+  async function runBatch(files: File[]) {
     setBusy(true);
-    setResults(null);
     setProgress({ done: 0, total: files.length });
 
-    const outcomes: Result[] = [];
+    const outcomes: Result[] = new Array(files.length);
     let idx = 0;
     async function worker() {
       while (idx < files.length) {
         const i = idx++;
-        const result = await uploadOne(files[i]);
-        outcomes.push(result);
+        outcomes[i] = await uploadOne(files[i]);
         setProgress(p => ({ ...p, done: p.done + 1 }));
       }
     }
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, files.length) }, worker));
 
-    setResults(outcomes);
+    // Merge into any previous results (a retry replaces just the files that
+    // were retried, keeping everything else from the prior run visible).
+    setResults(prev => {
+      const retriedNames = new Set(files.map(f => f.name));
+      const kept = (prev ?? []).filter(r => !retriedNames.has(r.filename));
+      return [...kept, ...outcomes];
+    });
+    setFailedFiles(files.filter((_, i) => outcomes[i].status === "error"));
     setBusy(false);
-    e.target.value = "";
     router.refresh();
   }
 
-  const matched = results?.filter(r => r.status === "matched").length ?? 0;
+  async function onFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+    setResults(null);
+    setFailedFiles([]);
+    await runBatch(files);
+    e.target.value = "";
+  }
+
+  async function retryFailed() {
+    if (failedFiles.length === 0) return;
+    await runBatch(failedFiles);
+  }
+
+  const matchedResults = results?.filter((r): r is Extract<Result, { status: "matched" }> => r.status === "matched") ?? [];
   const alreadyAttached = results?.filter(r => r.status === "already_attached").length ?? 0;
   const unmatched = results?.filter(r => r.status === "unmatched") ?? [];
-  const errors = results?.filter(r => r.status === "error") ?? [];
+  const errors = results?.filter((r): r is Extract<Result, { status: "error" }> => r.status === "error") ?? [];
 
   return (
     <div>
@@ -82,9 +103,41 @@ export function ScanMatchImport() {
         {...{ webkitdirectory: "true" }}
       />
 
+      {results && !busy && (
+        <div className="mt-3 rounded-lg border border-teal/30 bg-teal-tint px-4 py-3 flex items-start gap-2">
+          <CheckCircleIcon className="w-4 h-4 text-verified shrink-0 mt-0.5" />
+          <p className="text-sm text-ink">
+            <span className="font-medium">{matchedResults.length}</span> of{" "}
+            <span className="font-medium">{results.length}</span> scan{results.length === 1 ? "" : "s"} matched and attached.
+            {errors.length > 0 && (
+              <span className="text-postal"> {errors.length} failed</span>
+            )}
+            {unmatched.length > 0 && (
+              <span className="text-marigold"> {unmatched.length} had no matching order</span>
+            )}
+            {" — "}
+            <Link href="/orders" className="text-teal hover:underline">View Orders →</Link>
+          </p>
+        </div>
+      )}
+
       {results && (
-        <div className="mt-3 rounded-md border border-line bg-paper/60 p-3 text-sm space-y-1.5">
-          <p><span className="font-medium text-verified">{matched}</span> matched and attached</p>
+        <div className="mt-3 rounded-md border border-line bg-paper/60 p-3 text-sm space-y-2.5">
+          {matchedResults.length > 0 && (
+            <div>
+              <p className="text-verified font-medium">{matchedResults.length} matched and attached</p>
+              <div className="max-h-32 overflow-y-auto mt-1 space-y-0.5">
+                {matchedResults.map((r, i) => (
+                  <p key={i} className="text-xs font-mono text-ink-faint truncate">
+                    {r.filename} →{" "}
+                    <Link href={`/orders/${r.orderId}`} className="text-teal hover:underline">
+                      Form {r.formNo}
+                    </Link>
+                  </p>
+                ))}
+              </div>
+            </div>
+          )}
           {alreadyAttached > 0 && (
             <p className="text-ink-soft">{alreadyAttached} order{alreadyAttached === 1 ? "" : "s"} already had a scan — skipped</p>
           )}
@@ -100,7 +153,23 @@ export function ScanMatchImport() {
             </div>
           )}
           {errors.length > 0 && (
-            <p className="text-postal">{errors.length} file{errors.length === 1 ? "" : "s"} failed to upload</p>
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-postal">{errors.length} file{errors.length === 1 ? "" : "s"} failed to upload:</p>
+                <button
+                  onClick={retryFailed}
+                  disabled={busy}
+                  className="text-xs font-medium text-teal hover:underline shrink-0 disabled:opacity-60"
+                >
+                  Retry failed
+                </button>
+              </div>
+              <div className="max-h-32 overflow-y-auto mt-1 space-y-0.5">
+                {errors.map((r, i) => (
+                  <p key={i} className="text-xs font-mono text-postal truncate">{r.filename} — {r.error}</p>
+                ))}
+              </div>
+            </div>
           )}
         </div>
       )}

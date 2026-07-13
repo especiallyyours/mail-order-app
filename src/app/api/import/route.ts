@@ -21,9 +21,14 @@ const COL_MAP: Record<string, string> = {
   "state":               "state",
   "zip":                 "zip",
   "payment method":      "payment_method",
-  "credit card":         "credit_card_last4",
-  "credit card #":       "credit_card_last4",
-  "credit card last 4":  "credit_card_last4",
+  "credit card":         "credit_card_number",
+  "credit card #":       "credit_card_number",
+  "credit card number":  "credit_card_number",
+  "credit card last 4":  "credit_card_number",
+  "cvv":                 "credit_card_cvv",
+  "cvv2":                "credit_card_cvv",
+  "cvc":                 "credit_card_cvv",
+  "security code":       "credit_card_cvv",
   "money order #":       "money_order_number",
   "money order number":  "money_order_number",
   "cheque #":            "cheque_number",
@@ -127,7 +132,7 @@ export async function POST(request: Request) {
     if (!mapped.payment_method) {
       if (mapped.cheque_number) mapped.payment_method = "cheque";
       else if (mapped.money_order_number) mapped.payment_method = "money_order";
-      else if (mapped.credit_card_last4) mapped.payment_method = "credit_card";
+      else if (mapped.credit_card_number) mapped.payment_method = "credit_card";
     }
 
     // items_requested_text is not a mail_orders column — pull it out to parse
