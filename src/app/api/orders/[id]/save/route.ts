@@ -42,7 +42,7 @@ export async function POST(
   const { data: existing } = await admin
     .from("mail_orders").select("*").eq("id", orderId).single();
 
-  const updatePayload = { ...body.formData };
+  const updatePayload = { ...body.formData, form_saved_at: existing?.form_saved_at ?? new Date().toISOString() };
 
   // Auto-set encashment_status to 'pending' (payment_method determines gating in UI)
   // If switching to credit_card, the approver still checks bank — stays pending
