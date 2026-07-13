@@ -36,6 +36,15 @@ export async function POST(
   let updateData: Record<string, unknown> = {};
   let auditAction = "";
 
+  // A credit card order where the full number + CVV are already captured
+  // can be charged directly — there's no cheque/money order to deposit, so
+  // it doesn't need to wait on the encashment approver the way a
+  // cheque/money-order payment does.
+  const cardPaymentReady =
+    order.payment_method === "credit_card" &&
+    !!order.credit_card_number &&
+    !!order.credit_card_cvv;
+
   // --- Encashment status update (check_encashment_approver + admin) ---
   if (body.type === "encashment") {
     if (!hasRole(roles, "check_encashment_approver")) {
@@ -50,15 +59,19 @@ export async function POST(
     auditAction = `encashment_${newStatus}`;
   }
 
-  // --- Order status update (order_manager + admin) ---
+  // --- Order status update (order_manager + admin; also the uploader
+  // themselves for a card-ready order, since there's no approver hand-off
+  // needed) ---
   if (body.type === "order") {
-    if (!hasRole(roles, "order_manager")) {
+    if (!hasRole(roles, "order_manager") && !(cardPaymentReady && hasRole(roles, "uploader"))) {
       return NextResponse.json({ error: "Not authorised to update order status." }, { status: 403 });
     }
     const newOrderStatus = body.payload.order_status as OrderStatus;
-    // Gate: cannot move to 'ordered' or 'completed' unless encashment is cleared
+    // Gate: cannot move to 'ordered' or 'completed' unless encashment is
+    // cleared — unless the card is already payable, which counts as cleared.
     if (
       (newOrderStatus === "ordered" || newOrderStatus === "completed") &&
+      !cardPaymentReady &&
       !CLEARED_ENCASHMENT.includes(order.encashment_status as EncashmentStatus)
     ) {
       return NextResponse.json(
@@ -76,7 +89,7 @@ export async function POST(
       return NextResponse.json({ error: "Not authorised to update Shopify fields." }, { status: 403 });
     }
     // Same gate as the 'order' type: cannot mark ordered until payment is deposited or encashed.
-    if (!CLEARED_ENCASHMENT.includes(order.encashment_status as EncashmentStatus)) {
+    if (!cardPaymentReady && !CLEARED_ENCASHMENT.includes(order.encashment_status as EncashmentStatus)) {
       return NextResponse.json(
         { error: "Cannot record a Shopify order until payment is deposited or encashed." },
         { status: 422 }
