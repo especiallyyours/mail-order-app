@@ -227,9 +227,13 @@ create table public.mail_orders (
   assignee_id          uuid references auth.users (id) on delete set null,
 
   -- shopify fields (filled by order manager)
-  shopify_order_number text,
-  items_ordered        text,
-  shopify_order_value  numeric(12,2),
+  shopify_order_number    text,
+  items_ordered           text,
+  shopify_order_value     numeric(12,2),
+  -- why an item the customer requested wasn't placed (e.g. out of stock) —
+  -- captured alongside Shopify Order #/Items Ordered at the moment an order
+  -- is marked Placed, so a requested-vs-ordered gap always has an explanation
+  order_placement_remarks text,
 
   -- refund fields (filled by check/encashment approver)
   refund_amount        numeric(12,2),
