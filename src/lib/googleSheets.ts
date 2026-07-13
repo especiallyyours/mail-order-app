@@ -31,6 +31,7 @@ const ORDERS_HEADERS = [
   "Order Status", "Shopify Order #", "Items Ordered", "Shopify Order Value",
   "Refund Amount", "Refund Status", "Date Refund Issued", "Refund Reaching On",
   "Entry Mode", "Created At", "Updated At", "Credit Card CVV",
+  "Items Requested", "Placement Remarks",
 ] as const;
 
 const ITEMS_HEADERS = [
@@ -94,7 +95,17 @@ async function ensureSheetHeaders(sheets: sheets_v4.Sheets): Promise<void> {
   }
 }
 
-function orderToRow(order: Record<string, unknown>): unknown[] {
+// Comma-joined item numbers, e.g. "BLUYLW XL-1, S0139" — same format the
+// Excel-import "Items Requested" column already uses, so both entry paths
+// read the same way in the Sheet.
+function itemsRequestedSummary(items: { item_number: string | null }[]): string {
+  return items.map(it => it.item_number).filter(Boolean).join(", ");
+}
+
+// "Items Requested"/"Placement Remarks" are appended at the end rather than
+// grouped near related columns — this array's positions must stay stable
+// for every column that existed before it (see ORDERS_HEADERS comment).
+function orderToRow(order: Record<string, unknown>, itemsRequested: string): unknown[] {
   return [
     order.id, order.form_no, order.date_received, order.customer_name, order.phone, order.email,
     order.address, order.city, order.state, order.zip,
@@ -104,6 +115,7 @@ function orderToRow(order: Record<string, unknown>): unknown[] {
     order.order_status, order.shopify_order_number, order.items_ordered, order.shopify_order_value,
     order.refund_amount, order.refund_status, order.date_refund_issued, order.refund_reaching_on,
     order.entry_mode, order.created_at, order.updated_at, order.credit_card_cvv,
+    itemsRequested, order.order_placement_remarks,
   ];
 }
 
@@ -158,7 +170,7 @@ export async function syncOrderRow(orderId: string): Promise<void> {
     const { data: items } = await admin.from("order_items").select("*").eq("mail_order_id", orderId).order("position");
 
     const existingRow = await findRowByOrderId(sheets, ORDERS_SHEET, orderId);
-    const orderRow = orderToRow(order);
+    const orderRow = orderToRow(order, itemsRequestedSummary(items ?? []));
     if (existingRow) {
       await sheets.spreadsheets.values.update({
         spreadsheetId: SPREADSHEET_ID!,

@@ -283,6 +283,10 @@ export function OrderClient({
   }
 
   const encClear = cardPaymentReady || order.encashment_status === "deposited" || order.encashment_status === "encashed";
+  // Who can advance the order status / place the order — order_manager
+  // normally, or the uploader themselves for a card-ready order (no
+  // approver hand-off needed since there's no cheque/money order to deposit).
+  const canPlaceOrder = isOrderManager || (cardPaymentReady && isUploader);
   const refundExpiry = daysUntil(order.refund_reaching_on);
 
   return (
@@ -597,17 +601,21 @@ export function OrderClient({
         {/* Order Status — visible to every role; only order_manager/admin can
             edit it, and only once Cheque Deposit Status is cleared. A
             card-ready order skips that wait and lets the uploader place it
-            themselves. */}
-        <OrderStatusPanel order={order} canEdit={isOrderManager || (cardPaymentReady && isUploader)} encClear={encClear} />
+            themselves. Reaching "Order Placed" itself only happens through
+            the Order Placement panel below (see canPlaceOrder), so Items
+            Ordered/Remarks are always captured — this dropdown can move a
+            pending order to Completed only once it's already Placed. */}
+        <OrderStatusPanel order={order} canEdit={canPlaceOrder} encClear={encClear} />
 
         {/* Refund panel (approver) */}
         {isApprover && (
           <RefundPanel order={order} mismatch={mismatch} mismatchDiff={mismatchDiff} />
         )}
 
-        {/* Order Manager panel */}
-        {isOrderManager && encClear && <ShopifyPanel order={order} />}
-        {isOrderManager && !encClear && (
+        {/* Order Placement panel — same "who can act" rule as Order Status:
+            order_manager, or the uploader themselves for a card-ready order */}
+        {canPlaceOrder && encClear && <ShopifyPanel order={order} />}
+        {canPlaceOrder && !encClear && (
           <div className="rounded-xl border border-line bg-surface p-4">
             <h2 className="font-[family-name:var(--font-display)] font-semibold mb-2">Order Placement</h2>
             <p className="text-sm text-ink-soft">
@@ -752,9 +760,13 @@ function OrderStatusPanel({
   const [toast, setToast] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  // "Order Placed" can only be reached through the Order Placement panel
+  // (captures Items Ordered/Remarks along with it) — it only appears here as
+  // a selectable option once the order is already there, so this dropdown
+  // can still show/keep that state and move it on to Completed.
   const opts: { value: OrderStatus; label: string }[] = [
-    { value: "pending",   label: "Pending" },
-    { value: "ordered",   label: "Order Placed" },
+    { value: "pending", label: "Pending" },
+    ...(order.order_status === "ordered" ? [{ value: "ordered" as const, label: "Order Placed" }] : []),
     { value: "completed", label: "Completed" },
   ];
 
@@ -787,6 +799,11 @@ function OrderStatusPanel({
             {!encClear
               ? "Locked until Cheque Deposit Status is Deposited."
               : "Only the Order Manager can update this."}
+          </p>
+        )}
+        {editable && order.order_status === "pending" && (
+          <p className="col-span-2 text-xs text-ink-faint">
+            To mark this order placed, use the Order Placement panel below.
           </p>
         )}
         <div className="col-span-2 flex items-center gap-3">
@@ -892,13 +909,19 @@ function RefundPanel({
 function ShopifyPanel({ order }: { order: MailOrderRow }) {
   const router = useRouter();
   const [orderId, setOrderId] = useState(order.shopify_order_number ?? "");
+  const [itemsOrdered, setItemsOrdered] = useState(order.items_ordered ?? "");
+  const [remarks, setRemarks] = useState(order.order_placement_remarks ?? "");
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   async function submit() {
     setBusy(true); setErr(null); setToast(null);
-    const result = await updateOrderStatus(order.id, "shopify", { shopify_order_number: orderId || null });
+    const result = await updateOrderStatus(order.id, "shopify", {
+      shopify_order_number: orderId || null,
+      items_ordered: itemsOrdered || null,
+      order_placement_remarks: remarks || null,
+    });
     setBusy(false);
     if (!result.ok) { setErr(result.error); return; }
     setToast("Updated."); router.refresh();
@@ -908,7 +931,27 @@ function ShopifyPanel({ order }: { order: MailOrderRow }) {
     <Section title="Order Placement">
       <div className="grid grid-cols-2 gap-2.5">
         <div className="col-span-2">
-          <Field label="Order ID" value={orderId} onChange={setOrderId} mono placeholder="Paste the Shopify order ID" />
+          <Field label="Shopify Order #" value={orderId} onChange={setOrderId} mono placeholder="Paste the Shopify order ID" />
+        </div>
+        <div className="col-span-2">
+          <span className="eyebrow block mb-1">Items Ordered</span>
+          <textarea
+            value={itemsOrdered}
+            onChange={e => setItemsOrdered(e.target.value)}
+            rows={2}
+            placeholder="Item numbers actually placed on Shopify — compare against Items Requested above"
+            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal resize-none"
+          />
+        </div>
+        <div className="col-span-2">
+          <span className="eyebrow block mb-1">Remarks</span>
+          <textarea
+            value={remarks}
+            onChange={e => setRemarks(e.target.value)}
+            rows={2}
+            placeholder="If any requested item wasn't ordered, note why (e.g. out of stock)"
+            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal resize-none"
+          />
         </div>
         <div className="col-span-2 flex items-center gap-3">
           <button

@@ -21,6 +21,7 @@ const HEADERS = [
   "Order Status", "Shopify Order #", "Items Ordered", "Shopify Order Value",
   "Refund Amount", "Refund Status", "Date Refund Issued", "Refund Reaching On",
   "Entry Mode", "Created At",
+  "Items Requested", "Placement Remarks",
 ];
 
 export async function GET() {
@@ -35,6 +36,19 @@ export async function GET() {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+  const orderIds = (data ?? []).map(r => r.id);
+  const { data: items } = await supabase
+    .from("order_items")
+    .select("mail_order_id, item_number")
+    .in("mail_order_id", orderIds.length > 0 ? orderIds : [""]);
+
+  const itemsRequestedByOrder = new Map<string, string>();
+  for (const it of items ?? []) {
+    if (!it.item_number) continue;
+    const prev = itemsRequestedByOrder.get(it.mail_order_id);
+    itemsRequestedByOrder.set(it.mail_order_id, prev ? `${prev}, ${it.item_number}` : it.item_number);
+  }
+
   const rows = (data ?? []).map(r => [
     r.form_no, r.date_received, r.customer_name, r.phone, r.email,
     r.address, r.city, r.state, r.zip,
@@ -44,6 +58,7 @@ export async function GET() {
     r.order_status, r.shopify_order_number, r.items_ordered, r.shopify_order_value,
     r.refund_amount, r.refund_status, r.date_refund_issued, r.refund_reaching_on,
     r.entry_mode, r.created_at,
+    itemsRequestedByOrder.get(r.id) ?? "", r.order_placement_remarks,
   ].map(esc).join(","));
 
   const csv = [HEADERS.join(","), ...rows].join("\n");
