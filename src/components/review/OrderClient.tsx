@@ -524,7 +524,6 @@ export function OrderClient({
                       disabled={!isUploader || !editing}
                     />
                   </div>
-                  <Field label="Size" value={it.size ?? ""} onChange={v => setItem(i, "size", v || null)} disabled={!isUploader || !editing} />
                   <Field label="Qty" value={qtyText[it.id] ?? ""} onChange={v => setQty(i, v)} mono disabled={!isUploader || !editing} placeholder="0" />
                   <Field label="Unit Price" value={priceText[it.id] ?? ""} onChange={v => setUnitPrice(i, v)} mono disabled={!isUploader || !editing} placeholder="0.00" />
                   <Field label="Line Total" value={it.line_total != null ? String(it.line_total) : ""} onChange={v => setItem(i, "line_total", parseNum(v))} mono disabled={!isUploader || !editing} />
