@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { getSession } from "@/lib/supabase/session";
 import { redirect } from "next/navigation";
 import { hasRole } from "@/lib/format";
 import type { UserRole } from "@/lib/types";
@@ -8,10 +8,8 @@ import { AddUserForm } from "./AddUserForm";
 export const dynamic = "force-dynamic";
 
 export default async function AdminUsersPage() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
-  if (!hasRole(profile?.role, "admin")) redirect("/");
+  const { supabase, user, profile } = await getSession();
+  if (!hasRole(profile.role, "admin")) redirect("/");
 
   const { data: users } = await supabase
     .from("profiles").select("id, full_name, email, role, created_at").order("created_at");
@@ -39,7 +37,7 @@ export default async function AdminUsersPage() {
                 <Td>{u.full_name || "—"}</Td>
                 <Td mono>{u.email}</Td>
                 <Td>
-                  <RoleEditor userId={u.id} currentRoles={u.role as UserRole[]} isSelf={u.id === user!.id} />
+                  <RoleEditor userId={u.id} currentRoles={u.role as UserRole[]} isSelf={u.id === user.id} />
                 </Td>
               </tr>
             ))}

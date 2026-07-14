@@ -41,6 +41,15 @@ export function daysUntil(iso: string | null | undefined): number | null {
   return Math.ceil(diff / 86400000);
 }
 
+// ISO date bounds for "0 to N days from now", e.g. for querying rows whose
+// date column falls within the next N days. Exact SQL-side equivalent of
+// filtering with daysUntil(iso) between 0 and N.
+export function dateWindowISO(days: number): { from: string; to: string } {
+  const from = new Date().toISOString().slice(0, 10);
+  const to = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+  return { from, to };
+}
+
 // Phase 1 only surfaces pending/deposited/rejected in the UI ("Cheque Deposit
 // Status": Pending/Deposited/Bounced) — encashed and on_hold stay valid in
 // the DB enum for forward-compatibility but aren't offered as choices.

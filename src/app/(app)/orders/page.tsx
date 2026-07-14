@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { getSession } from "@/lib/supabase/session";
 import { ImportButton } from "@/components/ImportButton";
 import { OrdersTable } from "@/components/OrdersTable";
 import { FilterBar } from "@/components/FilterBar";
@@ -17,8 +17,7 @@ export default async function OrdersPage({
   const { q, status, encashment, payment, assignee, page: pageParam } = await searchParams;
   const page = Math.max(1, Number(pageParam) || 1);
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const { supabase, user, profile } = await getSession();
 
   let query = supabase
     .from("mail_orders")
@@ -34,17 +33,16 @@ export default async function OrdersPage({
   if (status) query = query.eq("order_status", status);
   if (encashment) query = query.eq("encashment_status", encashment);
   if (payment) query = query.eq("payment_method", payment);
-  if (assignee) query = query.eq("assignee_id", assignee === "me" ? user!.id : assignee);
+  if (assignee) query = query.eq("assignee_id", assignee === "me" ? user.id : assignee);
 
   query = query.range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
 
   // Independent reads — fire together instead of one round trip after another.
-  const [{ data: profile }, { data: teammates }, { data: orders, count }] = await Promise.all([
-    supabase.from("profiles").select("role").eq("id", user!.id).single(),
+  const [{ data: teammates }, { data: orders, count }] = await Promise.all([
     supabase.from("profiles").select("id, full_name, email").order("full_name"),
     query,
   ]);
-  const roles = profile?.role ?? ["uploader"];
+  const roles = profile.role;
   const rows = orders ?? [];
   const total = count ?? 0;
   const canUpload = hasRole(roles, "uploader");
@@ -91,7 +89,7 @@ export default async function OrdersPage({
           { key: "assignee", label: "Assigned To", options: [
             { value: "me", label: "Me" },
             ...(teammates ?? [])
-              .filter(t => t.id !== user!.id)
+              .filter(t => t.id !== user.id)
               .map(t => ({ value: t.id, label: t.full_name || t.email || "Someone" })),
           ] },
         ]}

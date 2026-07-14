@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getSession } from "@/lib/supabase/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { OrderClient } from "@/components/review/OrderClient";
-import type { UserRole } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -16,21 +15,17 @@ export default async function OrderPage({
 
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) return null;
 
-  const supabase = await createClient();
+  const { supabase, user, profile } = await getSession();
+  const role = profile.role;
 
-  // order/items/teammates depend only on the route param, and getUser()
-  // doesn't depend on any of them — all four fire together instead of one
-  // round trip after another.
-  const [{ data: { user } }, { data: order }, { data: items }, { data: teammates }] = await Promise.all([
-    supabase.auth.getUser(),
+  // order/items/teammates depend only on the route param — fire together
+  // instead of one round trip after another.
+  const [{ data: order }, { data: items }, { data: teammates }] = await Promise.all([
     supabase.from("mail_orders").select("*").eq("id", id).single(),
     supabase.from("order_items").select("*").eq("mail_order_id", id).order("position"),
     supabase.from("profiles").select("id, full_name, email").order("full_name"),
   ]);
   if (!order) notFound();
-
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
-  const role = (profile?.role ?? ["uploader"]) as UserRole[];
 
   // Signed URL for the scan
   let scanUrl: string | null = null;
@@ -55,7 +50,7 @@ export default async function OrderPage({
         orderItems={items ?? []}
         scanUrl={scanUrl}
         role={role}
-        userId={user!.id}
+        userId={user.id}
         teammates={teammates ?? []}
       />
     </div>

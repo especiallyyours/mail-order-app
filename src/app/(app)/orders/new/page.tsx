@@ -3,18 +3,15 @@ import { ImportButton } from "@/components/ImportButton";
 import { ImportHistory } from "@/components/ImportHistory";
 import { ScanMatchImport } from "@/components/ScanMatchImport";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { getSession } from "@/lib/supabase/session";
 import { hasRole } from "@/lib/format";
 import type { ImportBatchRow } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function NewOrderPage() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  const { data: profile } = await supabase
-    .from("profiles").select("role").eq("id", user!.id).single();
-  const roles = profile?.role ?? ["uploader"];
+  const { supabase, profile } = await getSession();
+  const roles = profile.role;
   const canUpload = hasRole(roles, "uploader");
 
   let importBatches: ImportBatchRow[] = [];
