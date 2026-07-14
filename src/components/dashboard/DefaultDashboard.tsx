@@ -15,36 +15,50 @@ export async function DefaultDashboard({
   displayName: string | null;
   canUpload: boolean;
 }) {
-  // Recent-data window — deliberately capped, feeds the activity chart, recent
-  // orders list, needs-attention, and recent-activity feed (all "recent", not totals).
-  const { data: orders } = await supabase
-    .from("mail_orders")
-    .select("id, form_no, date_received, customer_name, email, payment_method, mail_order_amount, encashment_status, order_status, refund_reaching_on, created_at")
-    .order("created_at", { ascending: false })
-    .limit(200);
-
-  const rows = orders ?? [];
-
   const startOfMonth = new Date();
   startOfMonth.setDate(1);
   startOfMonth.setHours(0, 0, 0, 0);
 
-  // Stat-row numbers are true totals, not scoped to the 200-row window above.
+  // All of these are independent reads — fire them together instead of one
+  // round trip after another, which was the biggest single contributor to
+  // how slow this page felt to load.
   const [
-    { count: totalOrders },
-    { count: newThisMonthCount },
-    { count: pendingCount },
-    { count: needsEncCount },
-    { count: completedCount },
-    { count: customerCount },
+    { data: orders },
+    [
+      { count: totalOrders },
+      { count: newThisMonthCount },
+      { count: pendingCount },
+      { count: needsEncCount },
+      { count: completedCount },
+      { count: customerCount },
+    ],
+    { data: auditRows },
   ] = await Promise.all([
-    supabase.from("mail_orders").select("*", { count: "exact", head: true }),
-    supabase.from("mail_orders").select("*", { count: "exact", head: true }).gte("created_at", startOfMonth.toISOString()),
-    supabase.from("mail_orders").select("*", { count: "exact", head: true }).eq("order_status", "pending"),
-    supabase.from("mail_orders").select("*", { count: "exact", head: true }).eq("encashment_status", "pending"),
-    supabase.from("mail_orders").select("*", { count: "exact", head: true }).eq("order_status", "completed"),
-    supabase.from("customer_directory").select("*", { count: "exact", head: true }),
+    // Recent-data window — deliberately capped, feeds the activity chart,
+    // recent orders list, needs-attention, and recent-activity feed (all
+    // "recent", not totals).
+    supabase
+      .from("mail_orders")
+      .select("id, form_no, date_received, customer_name, email, payment_method, mail_order_amount, encashment_status, order_status, refund_reaching_on, created_at")
+      .order("created_at", { ascending: false })
+      .limit(200),
+    // Stat-row numbers are true totals, not scoped to the 200-row window above.
+    Promise.all([
+      supabase.from("mail_orders").select("*", { count: "exact", head: true }),
+      supabase.from("mail_orders").select("*", { count: "exact", head: true }).gte("created_at", startOfMonth.toISOString()),
+      supabase.from("mail_orders").select("*", { count: "exact", head: true }).eq("order_status", "pending"),
+      supabase.from("mail_orders").select("*", { count: "exact", head: true }).eq("encashment_status", "pending"),
+      supabase.from("mail_orders").select("*", { count: "exact", head: true }).eq("order_status", "completed"),
+      supabase.from("customer_directory").select("*", { count: "exact", head: true }),
+    ]),
+    supabase
+      .from("audit_log")
+      .select("id, mail_order_id, user_id, action, created_at")
+      .order("created_at", { ascending: false })
+      .limit(8),
   ]);
+
+  const rows = orders ?? [];
 
   const total = totalOrders ?? 0;
   const newThisMonth = newThisMonthCount ?? 0;
@@ -107,13 +121,6 @@ export async function DefaultDashboard({
   });
   const donutGradient = donutStops.length > 0 ? `conic-gradient(${donutStops.join(", ")})` : "var(--line)";
   const dominant = statusBuckets.slice().sort((a, b) => b.count - a.count)[0];
-
-  // Recent activity feed
-  const { data: auditRows } = await supabase
-    .from("audit_log")
-    .select("id, mail_order_id, user_id, action, created_at")
-    .order("created_at", { ascending: false })
-    .limit(8);
 
   const activity = auditRows ?? [];
   const actorIds = [...new Set(activity.map(a => a.user_id).filter(Boolean))] as string[];

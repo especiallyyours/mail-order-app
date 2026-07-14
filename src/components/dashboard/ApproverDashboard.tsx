@@ -12,32 +12,38 @@ export async function ApproverDashboard({
   displayName: string | null;
   canUpload: boolean;
 }) {
-  const { data: queue } = await supabase
-    .from("mail_orders")
-    .select("id, form_no, customer_name, email, payment_method, mail_order_amount, encashment_status, created_at")
-    .eq("encashment_status", "pending")
-    .order("created_at", { ascending: true }); // oldest first — nothing ages unactioned
-
-  const queueRows = queue ?? [];
-
+  // All independent reads — fire together instead of one round trip after
+  // another.
   const [
-    { count: pendingDepositCount },
-    { count: awaitingPlacementCount },
-    { count: bouncedCount },
+    { data: queue },
+    [
+      { count: pendingDepositCount },
+      { count: awaitingPlacementCount },
+      { count: bouncedCount },
+    ],
+    { data: refundRows },
   ] = await Promise.all([
-    supabase.from("mail_orders").select("*", { count: "exact", head: true })
-      .eq("encashment_status", "pending"),
-    supabase.from("mail_orders").select("*", { count: "exact", head: true })
-      .in("encashment_status", ["deposited", "encashed"]).eq("order_status", "pending"),
-    supabase.from("mail_orders").select("*", { count: "exact", head: true })
-      .eq("encashment_status", "rejected"),
+    supabase
+      .from("mail_orders")
+      .select("id, form_no, customer_name, email, payment_method, mail_order_amount, encashment_status, created_at")
+      .eq("encashment_status", "pending")
+      .order("created_at", { ascending: true }), // oldest first — nothing ages unactioned
+    Promise.all([
+      supabase.from("mail_orders").select("*", { count: "exact", head: true })
+        .eq("encashment_status", "pending"),
+      supabase.from("mail_orders").select("*", { count: "exact", head: true })
+        .in("encashment_status", ["deposited", "encashed"]).eq("order_status", "pending"),
+      supabase.from("mail_orders").select("*", { count: "exact", head: true })
+        .eq("encashment_status", "rejected"),
+    ]),
+    supabase
+      .from("mail_orders")
+      .select("id, form_no, customer_name, refund_reaching_on")
+      .not("refund_reaching_on", "is", null)
+      .order("refund_reaching_on"),
   ]);
 
-  const { data: refundRows } = await supabase
-    .from("mail_orders")
-    .select("id, form_no, customer_name, refund_reaching_on")
-    .not("refund_reaching_on", "is", null)
-    .order("refund_reaching_on");
+  const queueRows = queue ?? [];
   const refundExpiring = (refundRows ?? []).filter(r => {
     const d = daysUntil(r.refund_reaching_on);
     return d !== null && d <= 30 && d >= 0;
