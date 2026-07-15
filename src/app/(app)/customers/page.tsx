@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { getSession } from "@/lib/supabase/session";
 import { CustomersTable } from "@/components/CustomersTable";
 import { FilterBar } from "@/components/FilterBar";
 import { Pagination } from "@/components/Pagination";
@@ -14,19 +14,9 @@ export default async function CustomersPage({
   const { q, state, page: pageParam } = await searchParams;
   const page = Math.max(1, Number(pageParam) || 1);
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  const { data: profile } = await supabase
-    .from("profiles").select("role").eq("id", user!.id).single();
-  const roles = profile?.role ?? ["uploader"];
+  const { supabase, profile } = await getSession();
+  const roles = profile.role;
   const canDelete = hasRole(roles, "uploader");
-
-  // Distinct state options — a separate, unfiltered query over the (already
-  // deduped-per-customer) view so the dropdown doesn't shrink to the current page.
-  const { data: stateRows } = await supabase.from("customer_directory").select("state").limit(2000);
-  const stateOptions = [...new Set((stateRows ?? []).map(r => r.state).filter(Boolean))]
-    .sort()
-    .map(s => ({ value: s as string, label: s as string }));
 
   let query = supabase.from("customer_directory").select("*", { count: "exact" }).order("name");
   if (state) query = query.eq("state", state);
@@ -36,7 +26,16 @@ export default async function CustomersPage({
   }
   query = query.range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
 
-  const { data: customerRows, count } = await query;
+  // Distinct state options — a separate, unfiltered query over the (already
+  // deduped-per-customer) view so the dropdown doesn't shrink to the current
+  // page. Independent of the paginated query above — fire together.
+  const [{ data: stateRows }, { data: customerRows, count }] = await Promise.all([
+    supabase.from("customer_directory").select("state").limit(2000),
+    query,
+  ]);
+  const stateOptions = [...new Set((stateRows ?? []).map(r => r.state).filter(Boolean))]
+    .sort()
+    .map(s => ({ value: s as string, label: s as string }));
   const customers = (customerRows ?? []).map(c => ({
     key: c.key,
     name: c.name ?? "—",

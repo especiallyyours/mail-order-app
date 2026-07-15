@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { getSession } from "@/lib/supabase/session";
 import { AddItemForm } from "./AddItemForm";
 import { ItemsTable } from "@/components/ItemsTable";
 import { FilterBar } from "@/components/FilterBar";
@@ -15,17 +15,9 @@ export default async function ItemsPage({
   const { q, size, color, page: pageParam } = await searchParams;
   const page = Math.max(1, Number(pageParam) || 1);
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
-  const roles = profile?.role ?? ["uploader"];
+  const { supabase, profile } = await getSession();
+  const roles = profile.role;
   const canEdit = hasRole(roles, "uploader");
-
-  // Distinct filter options — a separate, unfiltered, bounded query so the
-  // dropdowns don't shrink to whatever happens to be on the current page.
-  const { data: optionRows } = await supabase.from("items").select("size, color").limit(1000);
-  const sizeOptions = [...new Set((optionRows ?? []).map(i => i.size).filter(Boolean))].sort().map(s => ({ value: s as string, label: s as string }));
-  const colorOptions = [...new Set((optionRows ?? []).map(i => i.color).filter(Boolean))].sort().map(c => ({ value: c as string, label: c as string }));
 
   let query = supabase.from("items").select("*", { count: "exact" }).order("item_number");
   if (size) query = query.eq("size", size);
@@ -36,7 +28,15 @@ export default async function ItemsPage({
   }
   query = query.range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
 
-  const { data: itemRows, count } = await query;
+  // Distinct filter options — a separate, unfiltered, bounded query so the
+  // dropdowns don't shrink to whatever happens to be on the current page.
+  // Independent of the paginated query above — fire together.
+  const [{ data: optionRows }, { data: itemRows, count }] = await Promise.all([
+    supabase.from("items").select("size, color").limit(1000),
+    query,
+  ]);
+  const sizeOptions = [...new Set((optionRows ?? []).map(i => i.size).filter(Boolean))].sort().map(s => ({ value: s as string, label: s as string }));
+  const colorOptions = [...new Set((optionRows ?? []).map(i => i.color).filter(Boolean))].sort().map(c => ({ value: c as string, label: c as string }));
   const items = itemRows ?? [];
   const total = count ?? 0;
 
