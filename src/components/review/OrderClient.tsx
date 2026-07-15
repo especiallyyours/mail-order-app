@@ -150,6 +150,12 @@ export function OrderClient({
   const [discountText, setDiscountText] = useState(
     initialOrder.discount_value != null ? String(initialOrder.discount_value) : ""
   );
+  const [amountReceivedText, setAmountReceivedText] = useState(
+    initialOrder.amount_received != null ? String(initialOrder.amount_received) : ""
+  );
+  const [mailOrderAmountText, setMailOrderAmountText] = useState(
+    initialOrder.mail_order_amount != null ? String(initialOrder.mail_order_amount) : ""
+  );
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -200,6 +206,16 @@ export function OrderClient({
   function setDiscountValue(text: string) {
     setDiscountText(text);
     setF("discount_value", parseNum(text));
+  }
+
+  function setAmountReceivedValue(text: string) {
+    setAmountReceivedText(text);
+    setF("amount_received", parseNum(text));
+  }
+
+  function setMailOrderAmountValue(text: string) {
+    setMailOrderAmountText(text);
+    setF("mail_order_amount", parseNum(text));
   }
 
   // ── credit-card fast path ────────────────────────────────────────────────
@@ -454,21 +470,21 @@ export function OrderClient({
             {order.payment_method === "money_order" && (
               <>
                 <Field label="Money Order #" value={order.money_order_number ?? ""} onChange={v => setF("money_order_number", v || null)} mono disabled={!isUploader || !editing} />
-                <Field label="Amount Received" value={order.amount_received != null ? String(order.amount_received) : ""} onChange={v => setF("amount_received", parseNum(v))} mono disabled={!isUploader || !editing} />
+                <Field label="Amount Received" value={amountReceivedText} onChange={setAmountReceivedValue} mono disabled={!isUploader || !editing} />
               </>
             )}
             {order.payment_method === "cheque" && (
               <>
                 <Field label="Cheque #" value={order.cheque_number ?? ""} onChange={v => setF("cheque_number", v || null)} mono disabled={!isUploader || !editing} />
-                <Field label="Amount Received" value={order.amount_received != null ? String(order.amount_received) : ""} onChange={v => setF("amount_received", parseNum(v))} mono disabled={!isUploader || !editing} />
+                <Field label="Amount Received" value={amountReceivedText} onChange={setAmountReceivedValue} mono disabled={!isUploader || !editing} />
               </>
             )}
 
             <Field
               label="Mail Order Amount"
               labelExtra={<HelpTip text="The total value of this order. We compare it against the Amount Received (cheque/money order) to flag overpayment or underpayment." />}
-              value={order.mail_order_amount != null ? String(order.mail_order_amount) : ""}
-              onChange={v => setF("mail_order_amount", parseNum(v))}
+              value={mailOrderAmountText}
+              onChange={setMailOrderAmountValue}
               mono
               disabled={!isUploader || !editing}
             />
@@ -588,7 +604,7 @@ export function OrderClient({
             {isUploader && editing && (
               <button
                 type="button"
-                onClick={() => setF("mail_order_amount", itemsTotal)}
+                onClick={() => setMailOrderAmountValue(String(itemsTotal))}
                 className="text-xs text-teal hover:underline"
               >
                 Use as Mail Order Amount →
