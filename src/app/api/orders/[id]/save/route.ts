@@ -11,7 +11,7 @@ const TRACKED_FIELDS = [
   "address", "city", "state", "zip", "payment_method",
   "credit_card_number", "credit_card_expiry", "credit_card_cvv", "money_order_number",
   "cheque_number", "amount_received", "mail_order_amount", "discount_type", "discount_value",
-  "promo_code",
+  "shipping_fee", "tax_amount", "promo_code",
 ] as const;
 
 export async function POST(
