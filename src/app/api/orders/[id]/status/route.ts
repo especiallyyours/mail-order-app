@@ -45,9 +45,16 @@ export async function POST(
     !!order.credit_card_number &&
     !!order.credit_card_cvv;
 
-  // --- Encashment status update (check_encashment_approver + admin) ---
+  // --- Encashment status update (check_encashment_approver + admin; also
+  // uploader/order_manager for a credit card order — there's no cheque/money
+  // order to deposit, and they already have the card details on file, so
+  // they can set the status themselves instead of waiting on the approver) ---
   if (body.type === "encashment") {
-    if (!hasRole(roles, "check_encashment_approver")) {
+    const isCreditCardOrder = order.payment_method === "credit_card";
+    const authorised =
+      hasRole(roles, "check_encashment_approver") ||
+      (isCreditCardOrder && (hasRole(roles, "uploader") || hasRole(roles, "order_manager")));
+    if (!authorised) {
       return NextResponse.json({ error: "Not authorised to update encashment status." }, { status: 403 });
     }
     const newStatus = body.payload.encashment_status as EncashmentStatus;

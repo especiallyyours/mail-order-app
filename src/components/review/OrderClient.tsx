@@ -334,6 +334,13 @@ export function OrderClient({
     setPriceText(prev => ({ ...prev, [items[i].id]: item.last_price != null ? String(item.last_price) : prev[items[i].id] }));
   }
 
+  // Credit card orders don't have a cheque/money order to deposit, and the
+  // uploader/order_manager already have the card details on file — so they
+  // can set the Cheque Deposit Status themselves instead of waiting on the
+  // approver, in addition to the approver still being able to.
+  const isCreditCardOrder = order.payment_method === "credit_card";
+  const canEditEncashment = isApprover || (isCreditCardOrder && (isUploader || isOrderManager));
+
   const encClear = cardPaymentReady || order.encashment_status === "deposited" || order.encashment_status === "encashed";
   // Who can advance the order status / place the order — order_manager
   // normally, or the uploader themselves for a card-ready order (no
@@ -687,10 +694,10 @@ export function OrderClient({
 
         {/* ── SECTION B: Workflow (role-gated) ─────────────────────────── */}
 
-        {/* Check/Encashment Approver panel — not needed for a credit card
-            order where the full number + CVV are already on file, since
-            there's no cheque/money order to deposit */}
-        {isApprover && !cardPaymentReady && <EncashmentPanel order={order} />}
+        {/* Cheque Deposit Status panel — approver always; also
+            uploader/order_manager for a credit card order (see
+            canEditEncashment above) */}
+        {canEditEncashment && <EncashmentPanel order={order} />}
 
         {/* Order Status — visible to every role; only order_manager/admin can
             edit it, and only once Cheque Deposit Status is cleared. A
