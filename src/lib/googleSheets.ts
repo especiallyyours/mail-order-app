@@ -192,9 +192,9 @@ export async function syncOrderRow(orderId: string): Promise<void> {
       });
     }
 
-    // Keep the most recently edited orders at the top: re-sort the whole
-    // sheet by "Updated At" descending after every write, so a row never
-    // sits stuck wherever it first landed.
+    // Keep the most recently edited orders at the bottom: re-sort the whole
+    // sheet by "Updated At" ascending after every write, so a row never sits
+    // stuck wherever it first landed.
     const ordersSheetId = await getSheetId(sheets, ORDERS_SHEET);
     if (ordersSheetId != null) {
       await sheets.spreadsheets.batchUpdate({
@@ -203,7 +203,7 @@ export async function syncOrderRow(orderId: string): Promise<void> {
           requests: [{
             sortRange: {
               range: { sheetId: ordersSheetId, startRowIndex: 1, startColumnIndex: 0 },
-              sortSpecs: [{ dimensionIndex: ORDERS_HEADERS.indexOf("Updated At"), sortOrder: "DESCENDING" }],
+              sortSpecs: [{ dimensionIndex: ORDERS_HEADERS.indexOf("Updated At"), sortOrder: "ASCENDING" }],
             },
           }],
         },
