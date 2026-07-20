@@ -119,6 +119,11 @@ function orderToRow(order: Record<string, unknown>, itemsRequested: string): unk
   ];
 }
 
+async function getSheetId(sheets: sheets_v4.Sheets, title: string): Promise<number | null> {
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: SPREADSHEET_ID! });
+  return meta.data.sheets?.find(s => s.properties?.title === title)?.properties?.sheetId ?? null;
+}
+
 async function findRowByOrderId(
   sheets: sheets_v4.Sheets, sheetName: string, orderId: string
 ): Promise<number | null> {
@@ -142,8 +147,7 @@ async function deleteOrderItemRows(sheets: sheets_v4.Sheets, orderId: string): P
     .filter((i): i is number => i !== null);
   if (rowIndexes.length === 0) return;
 
-  const meta = await sheets.spreadsheets.get({ spreadsheetId: SPREADSHEET_ID! });
-  const itemsSheetId = meta.data.sheets?.find(s => s.properties?.title === ITEMS_SHEET)?.properties?.sheetId;
+  const itemsSheetId = await getSheetId(sheets, ITEMS_SHEET);
   if (itemsSheetId == null) return;
 
   // Row deletion must happen highest-index-first so earlier deletes don't
@@ -188,6 +192,24 @@ export async function syncOrderRow(orderId: string): Promise<void> {
       });
     }
 
+    // Keep the most recently edited orders at the bottom: re-sort the whole
+    // sheet by "Updated At" ascending after every write, so a row never sits
+    // stuck wherever it first landed.
+    const ordersSheetId = await getSheetId(sheets, ORDERS_SHEET);
+    if (ordersSheetId != null) {
+      await sheets.spreadsheets.batchUpdate({
+        spreadsheetId: SPREADSHEET_ID!,
+        requestBody: {
+          requests: [{
+            sortRange: {
+              range: { sheetId: ordersSheetId, startRowIndex: 1, startColumnIndex: 0 },
+              sortSpecs: [{ dimensionIndex: ORDERS_HEADERS.indexOf("Updated At"), sortOrder: "ASCENDING" }],
+            },
+          }],
+        },
+      });
+    }
+
     // Replace this order's OrderItems rows entirely (delete-and-reappend,
     // mirroring how orders/[id]/save/route.ts rebuilds order_items in Postgres)
     await deleteOrderItemRows(sheets, orderId);
@@ -214,8 +236,7 @@ export async function deleteOrderRow(orderId: string): Promise<void> {
   if (!sheets) return;
   try {
     await ensureSheetHeaders(sheets);
-    const meta = await sheets.spreadsheets.get({ spreadsheetId: SPREADSHEET_ID! });
-    const ordersSheetId = meta.data.sheets?.find(s => s.properties?.title === ORDERS_SHEET)?.properties?.sheetId;
+    const ordersSheetId = await getSheetId(sheets, ORDERS_SHEET);
 
     const rowNum = await findRowByOrderId(sheets, ORDERS_SHEET, orderId);
     if (rowNum && ordersSheetId != null) {
