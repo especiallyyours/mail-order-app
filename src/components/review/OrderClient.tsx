@@ -9,7 +9,9 @@ import { ItemSearchInput } from "@/components/ItemSearchInput";
 import { HelpTip } from "@/components/HelpTip";
 import { Spinner } from "@/components/Spinner";
 import { EncashmentBadge, OrderBadge, RefundBadge, ExtractionBadge } from "@/components/StatusBadge";
+import { OrderProgressBadge } from "@/components/OrderProgress";
 import { money, fmtDate, daysUntil, hasRole, nextStepLabel } from "@/lib/format";
+import type { OrderProgress } from "@/lib/orderProgress";
 import type {
   UserRole, MailOrderRow, OrderItemRow, PaymentMethod,
   EncashmentStatus, OrderStatus, RefundStatus, ExtractionStatus, CxStatus, ItemRow,
@@ -126,6 +128,7 @@ export function OrderClient({
   role,
   userId,
   teammates,
+  progress,
 }: {
   order: MailOrderRow;
   orderItems: OrderItemRow[];
@@ -133,6 +136,7 @@ export function OrderClient({
   role: UserRole[];
   userId: string;
   teammates: { id: string; full_name: string | null; email: string | null }[];
+  progress: OrderProgress;
 }) {
   const router = useRouter();
   const [order, setOrder] = useState<MailOrderRow>(initialOrder);
@@ -340,6 +344,10 @@ export function OrderClient({
 
         {/* Status — visible to every role; only editable via the gated panels below */}
         <Section title="Status">
+          <div className="mb-2.5 pb-2.5 border-b border-line">
+            <span className="eyebrow block mb-1.5">Review Progress</span>
+            <OrderProgressBadge progress={progress} />
+          </div>
           <div className="grid grid-cols-2 gap-2.5">
             {order.extraction_status !== "done" && (
               <div className="col-span-2">
