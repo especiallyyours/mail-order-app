@@ -213,6 +213,8 @@ create table public.mail_orders (
   mail_order_amount    numeric(12,2),
   discount_type        text check (discount_type in ('percentage', 'flat')),
   discount_value       numeric(12,2),
+  shipping_fee         numeric(12,2),
+  tax_amount           numeric(12,2),
   promo_code           text,
 
   -- workflow fields (updated progressively by other roles)

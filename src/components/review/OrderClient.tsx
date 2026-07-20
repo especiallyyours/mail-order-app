@@ -17,6 +17,10 @@ import type {
 
 // ─── helpers ───────────────────────────────────────────────────────────────
 
+// Flat fee applied to every order's total, regardless of items — not a
+// per-order field in the database since it never varies.
+const MAIL_ORDER_FEE = 2.95;
+
 function parseNum(s: string | null | undefined): number | null {
   if (!s) return null;
   const n = Number(String(s).replace(/[$,]/g, "").trim());
@@ -150,6 +154,12 @@ export function OrderClient({
   const [discountText, setDiscountText] = useState(
     initialOrder.discount_value != null ? String(initialOrder.discount_value) : ""
   );
+  const [shippingText, setShippingText] = useState(
+    initialOrder.shipping_fee != null ? String(initialOrder.shipping_fee) : ""
+  );
+  const [taxText, setTaxText] = useState(
+    initialOrder.tax_amount != null ? String(initialOrder.tax_amount) : ""
+  );
   const [amountReceivedText, setAmountReceivedText] = useState(
     initialOrder.amount_received != null ? String(initialOrder.amount_received) : ""
   );
@@ -201,11 +211,23 @@ export function OrderClient({
   const discountAmount = discountType === "flat"
     ? (order.discount_value ?? 0)
     : itemsSubtotal * ((order.discount_value ?? 0) / 100);
-  const itemsTotal = Math.max(0, itemsSubtotal - discountAmount);
+  const shippingFee = order.shipping_fee ?? 0;
+  const taxAmount = order.tax_amount ?? 0;
+  const itemsTotal = Math.max(0, itemsSubtotal - discountAmount) + MAIL_ORDER_FEE + shippingFee + taxAmount;
 
   function setDiscountValue(text: string) {
     setDiscountText(text);
     setF("discount_value", parseNum(text));
+  }
+
+  function setShippingValue(text: string) {
+    setShippingText(text);
+    setF("shipping_fee", parseNum(text));
+  }
+
+  function setTaxValue(text: string) {
+    setTaxText(text);
+    setF("tax_amount", parseNum(text));
   }
 
   function setAmountReceivedValue(text: string) {
@@ -251,6 +273,8 @@ export function OrderClient({
       mail_order_amount: order.mail_order_amount,
       discount_type: order.discount_type,
       discount_value: order.discount_value,
+      shipping_fee: order.shipping_fee,
+      tax_amount: order.tax_amount,
       promo_code: order.promo_code,
     };
     const res = await fetch(`/api/orders/${order.id}/save`, {
@@ -552,15 +576,21 @@ export function OrderClient({
           </div>
         </Section>
 
-        {/* Payment Summary — subtotal from the items above, an optional
-            discount (percentage or flat), and the resulting total. Purely a
-            calculator; "Mail Order Amount" above stays the field of record
-            since imported orders often have no priced line items to sum. */}
+        {/* Payment Summary — subtotal from the items above, a flat mail
+            order fee applied to every order, an optional discount
+            (percentage or flat), manually entered shipping/tax, and the
+            resulting total. Purely a calculator; "Mail Order Amount" above
+            stays the field of record since imported orders often have no
+            priced line items to sum. */}
         <Section title="Payment Summary">
           <div className="space-y-2 text-sm">
             <div className="flex items-center justify-between">
               <span className="text-ink-soft">Subtotal · {items.length} item{items.length === 1 ? "" : "s"}</span>
               <span className="font-mono">{money(itemsSubtotal)}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-ink-soft">Mail Order Fee</span>
+              <span className="font-mono">{money(MAIL_ORDER_FEE)}</span>
             </div>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
@@ -591,6 +621,28 @@ export function OrderClient({
               <input
                 value={discountText}
                 onChange={e => setDiscountValue(e.target.value)}
+                disabled={!isUploader || !editing}
+                placeholder="0"
+                inputMode="decimal"
+                className="w-24 rounded-md border border-line-strong bg-surface px-2 py-1 text-right font-mono text-sm outline-none focus:border-teal disabled:opacity-60 disabled:cursor-not-allowed"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-soft">Shipping</span>
+              <input
+                value={shippingText}
+                onChange={e => setShippingValue(e.target.value)}
+                disabled={!isUploader || !editing}
+                placeholder="0"
+                inputMode="decimal"
+                className="w-24 rounded-md border border-line-strong bg-surface px-2 py-1 text-right font-mono text-sm outline-none focus:border-teal disabled:opacity-60 disabled:cursor-not-allowed"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-soft">Tax</span>
+              <input
+                value={taxText}
+                onChange={e => setTaxValue(e.target.value)}
                 disabled={!isUploader || !editing}
                 placeholder="0"
                 inputMode="decimal"

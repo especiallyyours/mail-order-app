@@ -99,6 +99,8 @@ export interface MailOrderRow {
   mail_order_amount: number | null;
   discount_type: "percentage" | "flat" | null;
   discount_value: number | null;
+  shipping_fee: number | null;
+  tax_amount: number | null;
   promo_code: string | null;
   encashment_status: EncashmentStatus;
   date_deposited: string | null;
