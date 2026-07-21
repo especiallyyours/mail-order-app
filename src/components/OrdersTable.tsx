@@ -48,6 +48,17 @@ export function OrdersTable({
   const [target, setTarget] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState<Set<string>>(new Set());
+
+  async function retryExtraction(id: string) {
+    setRetrying(prev => new Set(prev).add(id));
+    try {
+      await fetch(`/api/orders/${id}/retry-extraction`, { method: "POST" });
+      router.refresh();
+    } finally {
+      setRetrying(prev => { const next = new Set(prev); next.delete(id); return next; });
+    }
+  }
 
   function toggleAll() {
     setSelected(selected.size === rows.length ? new Set() : new Set(rows.map(r => r.id)));
@@ -131,8 +142,17 @@ export function OrdersTable({
                     <Td>
                       <span className="font-mono">{r.form_no || <span className="text-ink-faint">—</span>}</span>
                       {r.extraction_status !== "done" && (
-                        <span className="block mt-1">
+                        <span className="flex items-center gap-1.5 mt-1">
                           <ExtractionBadge status={r.extraction_status} />
+                          {r.extraction_status === "failed" && canDelete && (
+                            <button
+                              onClick={(e) => { e.stopPropagation(); retryExtraction(r.id); }}
+                              disabled={retrying.has(r.id)}
+                              className="text-[0.65rem] text-teal hover:underline disabled:opacity-60 disabled:no-underline"
+                            >
+                              {retrying.has(r.id) ? "Retrying…" : "Retry"}
+                            </button>
+                          )}
                         </span>
                       )}
                     </Td>

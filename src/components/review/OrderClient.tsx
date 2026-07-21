@@ -169,6 +169,17 @@ export function OrderClient({
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [retryingExtraction, setRetryingExtraction] = useState(false);
+
+  async function retryExtraction() {
+    setRetryingExtraction(true);
+    try {
+      await fetch(`/api/orders/${order.id}/retry-extraction`, { method: "POST" });
+      router.refresh();
+    } finally {
+      setRetryingExtraction(false);
+    }
+  }
 
   // Every order opens scrolled to the top, never mid-page (e.g. at the
   // Refund section) — the browser can otherwise restore a prior scroll
@@ -368,7 +379,19 @@ export function OrderClient({
             {order.extraction_status !== "done" && (
               <div className="col-span-2">
                 <span className="eyebrow block mb-1.5">AI Reading</span>
-                <ExtractionBadge status={order.extraction_status as ExtractionStatus} />
+                <div className="flex items-center gap-2">
+                  <ExtractionBadge status={order.extraction_status as ExtractionStatus} />
+                  {order.extraction_status === "failed" && isUploader && (
+                    <button
+                      type="button"
+                      onClick={retryExtraction}
+                      disabled={retryingExtraction}
+                      className="text-xs text-teal hover:underline disabled:opacity-60 disabled:no-underline"
+                    >
+                      {retryingExtraction ? "Retrying…" : "Retry"}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
             <div>

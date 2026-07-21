@@ -88,7 +88,14 @@ export async function extractOrderFromScan(bytes: Buffer, mimeType: string): Pro
         };
 
   try {
-    const client = new Anthropic();
+    // Batch uploads fire many of these concurrently in the background (see
+    // orderIngest.ts), which can burst past Anthropic's rate limit — the
+    // SDK's default of 2 retries isn't always enough to ride that out, so
+    // this gives it more room (with the SDK's built-in backoff / Retry-After
+    // handling) before giving up and marking the order extraction_status
+    // "failed". Non-retryable errors (bad request, auth, model not found)
+    // aren't affected — the SDK only retries connection errors and 429/5xx.
+    const client = new Anthropic({ maxRetries: 6 });
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 4096,
