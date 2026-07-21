@@ -174,7 +174,20 @@ export function OrderClient({
   async function retryExtraction() {
     setRetryingExtraction(true);
     try {
-      await fetch(`/api/orders/${order.id}/retry-extraction`, { method: "POST" });
+      const res = await fetch(`/api/orders/${order.id}/retry-extraction`, { method: "POST" });
+      const data = await res.json();
+      // Drop the freshly-extracted row straight into the form — this
+      // component seeds its editable state from props only once, at mount,
+      // so router.refresh() alone wouldn't reach fields already on screen.
+      if (res.ok && data.order) {
+        const freshItems = (data.orderItems ?? []) as OrderItemRow[];
+        setOrder(data.order);
+        setItems(freshItems);
+        setQtyText(Object.fromEntries(freshItems.map(it => [it.id, it.qty != null ? String(it.qty) : ""])));
+        setPriceText(Object.fromEntries(freshItems.map(it => [it.id, it.unit_price != null ? String(it.unit_price) : ""])));
+        setAmountReceivedText(data.order.amount_received != null ? String(data.order.amount_received) : "");
+        setMailOrderAmountText(data.order.mail_order_amount != null ? String(data.order.mail_order_amount) : "");
+      }
       router.refresh();
     } finally {
       setRetryingExtraction(false);

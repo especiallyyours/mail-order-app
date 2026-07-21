@@ -54,5 +54,14 @@ export async function POST(
     originalFilename: order.original_filename ?? "scan",
   });
 
-  return NextResponse.json({ ok: true });
+  // Return the now-current row so the client can drop it straight into the
+  // form instead of relying on router.refresh() — OrderClient seeds its
+  // editable state from props only once, at mount, so a refresh alone
+  // doesn't reach fields the uploader is actively looking at.
+  const [{ data: updatedOrder }, { data: updatedItems }] = await Promise.all([
+    admin.from("mail_orders").select("*").eq("id", orderId).single(),
+    admin.from("order_items").select("*").eq("mail_order_id", orderId).order("position"),
+  ]);
+
+  return NextResponse.json({ ok: true, order: updatedOrder, orderItems: updatedItems ?? [] });
 }
