@@ -169,6 +169,30 @@ export function OrderClient({
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [retryingExtraction, setRetryingExtraction] = useState(false);
+
+  async function retryExtraction() {
+    setRetryingExtraction(true);
+    try {
+      const res = await fetch(`/api/orders/${order.id}/retry-extraction`, { method: "POST" });
+      const data = await res.json();
+      // Drop the freshly-extracted row straight into the form — this
+      // component seeds its editable state from props only once, at mount,
+      // so router.refresh() alone wouldn't reach fields already on screen.
+      if (res.ok && data.order) {
+        const freshItems = (data.orderItems ?? []) as OrderItemRow[];
+        setOrder(data.order);
+        setItems(freshItems);
+        setQtyText(Object.fromEntries(freshItems.map(it => [it.id, it.qty != null ? String(it.qty) : ""])));
+        setPriceText(Object.fromEntries(freshItems.map(it => [it.id, it.unit_price != null ? String(it.unit_price) : ""])));
+        setAmountReceivedText(data.order.amount_received != null ? String(data.order.amount_received) : "");
+        setMailOrderAmountText(data.order.mail_order_amount != null ? String(data.order.mail_order_amount) : "");
+      }
+      router.refresh();
+    } finally {
+      setRetryingExtraction(false);
+    }
+  }
 
   // Every order opens scrolled to the top, never mid-page (e.g. at the
   // Refund section) — the browser can otherwise restore a prior scroll
@@ -368,7 +392,19 @@ export function OrderClient({
             {order.extraction_status !== "done" && (
               <div className="col-span-2">
                 <span className="eyebrow block mb-1.5">AI Reading</span>
-                <ExtractionBadge status={order.extraction_status as ExtractionStatus} />
+                <div className="flex items-center gap-2">
+                  <ExtractionBadge status={order.extraction_status as ExtractionStatus} />
+                  {order.extraction_status === "failed" && isUploader && (
+                    <button
+                      type="button"
+                      onClick={retryExtraction}
+                      disabled={retryingExtraction}
+                      className="text-xs text-teal hover:underline disabled:opacity-60 disabled:no-underline"
+                    >
+                      {retryingExtraction ? "Retrying…" : "Retry"}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
             <div>
