@@ -200,9 +200,11 @@ export function OrderClient({
 
   // Every order opens scrolled to the top, never mid-page (e.g. at the
   // Refund section) — the browser can otherwise restore a prior scroll
-  // position when navigating in from a list.
+  // position when navigating in from a list. The app's scrollable region is
+  // the #app-main element (not the window), since the sidebar/header sit
+  // outside it and stay fixed.
   useEffect(() => {
-    window.scrollTo(0, 0);
+    document.getElementById("app-main")?.scrollTo(0, 0);
   }, [initialOrder.id]);
 
   // Once the uploader has saved the form data at least once, opening the
@@ -373,7 +375,7 @@ export function OrderClient({
     <div className="grid lg:grid-cols-2 gap-5 items-start">
 
       {/* LEFT — scan */}
-      <div className="lg:sticky lg:top-20 rounded-xl border border-line overflow-hidden h-[55vh] lg:h-[calc(100vh-140px)] shadow-card bg-surface">
+      <div className="lg:sticky lg:top-12 rounded-xl border border-line overflow-hidden h-[55vh] lg:h-[calc(100vh-124px)] shadow-card bg-surface">
         {scanUrl ? (
           <ScanViewer url={scanUrl} mimeType={order.mime_type ?? "application/pdf"} />
         ) : (

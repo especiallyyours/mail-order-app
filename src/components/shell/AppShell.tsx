@@ -22,10 +22,10 @@ export function AppShell({
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   return (
-    <div className="min-h-screen flex">
+    <div className="h-screen flex overflow-hidden">
       <Sidebar />
       <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 h-full">
         <Header
           displayName={displayName}
           roleLabel={roleLabel}
@@ -33,7 +33,7 @@ export function AppShell({
           actionItems={actionItems}
           onMobileMenu={() => setDrawerOpen(true)}
         />
-        <main className="flex-1 min-w-0">{children}</main>
+        <main id="app-main" className="flex-1 min-w-0 min-h-0 overflow-y-auto">{children}</main>
       </div>
     </div>
   );
