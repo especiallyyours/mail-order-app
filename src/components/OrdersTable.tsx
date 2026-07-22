@@ -3,11 +3,13 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { EncashmentBadge, OrderBadge, ExtractionBadge } from "@/components/StatusBadge";
+import { OrderProgressBadge } from "@/components/OrderProgress";
 import { CustomerLink } from "@/components/CustomerLink";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { TrashIcon } from "@/components/shell/icons";
 import { money, fmtDate, daysUntil } from "@/lib/format";
 import type { EncashmentStatus, OrderStatus, ExtractionStatus } from "@/lib/types";
+import type { OrderProgress } from "@/lib/orderProgress";
 
 type Row = {
   id: string;
@@ -22,6 +24,7 @@ type Row = {
   extraction_status: ExtractionStatus;
   assignee_id: string | null;
   refund_reaching_on: string | null;
+  progress: OrderProgress;
 };
 
 type Teammate = { id: string; full_name: string | null; email: string | null };
@@ -120,6 +123,7 @@ export function OrdersTable({
                 <Th right>Amount</Th>
                 <Th>Cheque Deposit</Th>
                 <Th>Order</Th>
+                <Th>Progress</Th>
                 <Th>Assigned To</Th>
                 {canDelete && <Th right>Action</Th>}
               </tr>
@@ -169,6 +173,7 @@ export function OrdersTable({
                     <Td right mono>{money(r.mail_order_amount)}</Td>
                     <Td><EncashmentBadge status={r.encashment_status} /></Td>
                     <Td><OrderBadge status={r.order_status} /></Td>
+                    <Td><OrderProgressBadge progress={r.progress} compact /></Td>
                     <Td>
                       {assigneeName(r.assignee_id) || <span className="text-ink-faint">Unassigned</span>}
                     </Td>
