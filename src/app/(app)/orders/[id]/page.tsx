@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { OrderClient } from "@/components/review/OrderClient";
+import { computeOrderProgress } from "@/lib/orderProgress";
 import type { UserRole } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +33,11 @@ export default async function OrderPage({
   const { data: profile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
   const role = (profile?.role ?? ["uploader"]) as UserRole[];
 
+  // Computed from the just-fetched (saved) order/items, not any in-flight
+  // edit — so it only moves once the form is actually saved, same as the
+  // Orders list.
+  const progress = computeOrderProgress(order, (items ?? []).length > 0);
+
   // Signed URL for the scan
   let scanUrl: string | null = null;
   if (order.file_path) {
@@ -57,6 +63,7 @@ export default async function OrderPage({
         role={role}
         userId={user!.id}
         teammates={teammates ?? []}
+        progress={progress}
       />
     </div>
   );

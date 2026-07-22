@@ -1,13 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { EncashmentBadge, OrderBadge, ExtractionBadge } from "@/components/StatusBadge";
+import { OrderProgressBadge } from "@/components/OrderProgress";
 import { CustomerLink } from "@/components/CustomerLink";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { TrashIcon } from "@/components/shell/icons";
 import { money, fmtDate, daysUntil } from "@/lib/format";
 import type { EncashmentStatus, OrderStatus, ExtractionStatus } from "@/lib/types";
+import type { OrderProgress } from "@/lib/orderProgress";
 
 type Row = {
   id: string;
@@ -22,6 +24,7 @@ type Row = {
   extraction_status: ExtractionStatus;
   assignee_id: string | null;
   refund_reaching_on: string | null;
+  progress: OrderProgress;
 };
 
 type Teammate = { id: string; full_name: string | null; email: string | null };
@@ -35,6 +38,8 @@ export function OrdersTable({
     return t?.full_name || t?.email || "Someone";
   };
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   // Local copy so a delete removes the row instantly instead of waiting on
   // router.refresh() to re-run the whole page's server queries. Re-synced
   // whenever the server sends new rows (pagination, filters, that refresh).
@@ -48,6 +53,7 @@ export function OrdersTable({
   const [target, setTarget] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [assigning, setAssigning] = useState(false);
   const [retrying, setRetrying] = useState<Set<string>>(new Set());
 
   async function retryExtraction(id: string) {
@@ -58,6 +64,20 @@ export function OrdersTable({
     } finally {
       setRetrying(prev => { const next = new Set(prev); next.delete(id); return next; });
     }
+  }
+
+  // Form No sort — first click sorts ascending, click again to flip to
+  // descending; any other filter change (search, status, etc.) resets
+  // pagination to page 1 the same way, since "page" is simply dropped here.
+  const activeSort = searchParams.get("sort");
+  const activeDir = searchParams.get("dir") ?? "desc";
+  function toggleFormNoSort() {
+    const nextDir = activeSort === "form_no" && activeDir === "asc" ? "desc" : "asc";
+    const usp = new URLSearchParams(searchParams.toString());
+    usp.set("sort", "form_no");
+    usp.set("dir", nextDir);
+    usp.delete("page");
+    router.push(`${pathname}?${usp.toString()}`);
   }
 
   function toggleAll() {
@@ -88,17 +108,60 @@ export function OrdersTable({
     }
   }
 
+  // Bulk assign is not role-gated — same "whose desk it's on" rule as the
+  // single-order assignee select — so it's available whenever rows are
+  // selected, independent of canDelete.
+  async function doBulkAssign(assigneeId: string) {
+    const ids = [...selected];
+    if (ids.length === 0) return;
+    setAssigning(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/orders", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids, assignee_id: assigneeId || null }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setError(data.error ?? "Assign failed."); return; }
+      setRows(prev => prev.map(r => (ids.includes(r.id) ? { ...r, assignee_id: assigneeId || null } : r)));
+      setSelected(new Set());
+      router.refresh();
+    } catch {
+      setError("Network error — please try again.");
+    } finally {
+      setAssigning(false);
+    }
+  }
+
   return (
     <>
-      {canDelete && selected.size > 0 && (
+      {selected.size > 0 && (
         <div className="flex items-center gap-3 mb-3 rounded-md border border-line-strong bg-surface px-3 py-2">
           <span className="text-sm">{selected.size} selected</span>
-          <button
-            onClick={() => setTarget([...selected])}
-            className="inline-flex items-center gap-1.5 rounded-md bg-postal text-white px-3 py-1.5 text-xs font-medium hover:bg-postal/90 transition-colors"
-          >
-            <TrashIcon className="w-3.5 h-3.5" /> Delete
-          </button>
+          <label className="flex items-center gap-1.5 text-xs">
+            <span className="text-ink-soft">Assign to</span>
+            <select
+              defaultValue=""
+              disabled={assigning}
+              onChange={(e) => { doBulkAssign(e.target.value); e.target.value = ""; }}
+              className="rounded-md border border-line-strong bg-surface px-2 py-1.5 text-xs outline-none focus:border-teal disabled:opacity-60"
+            >
+              <option value="" disabled>{assigning ? "Assigning…" : "Choose…"}</option>
+              <option value="">Unassigned</option>
+              {teammates.map(t => (
+                <option key={t.id} value={t.id}>{t.full_name || t.email || "Someone"}</option>
+              ))}
+            </select>
+          </label>
+          {canDelete && (
+            <button
+              onClick={() => setTarget([...selected])}
+              className="inline-flex items-center gap-1.5 rounded-md bg-postal text-white px-3 py-1.5 text-xs font-medium hover:bg-postal/90 transition-colors"
+            >
+              <TrashIcon className="w-3.5 h-3.5" /> Delete
+            </button>
+          )}
         </div>
       )}
       {error && <p className="text-sm text-postal mb-3">{error}</p>}
@@ -108,18 +171,28 @@ export function OrdersTable({
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-line bg-paper/60">
-                {canDelete && (
-                  <th className="px-4 py-3 w-8">
-                    <input type="checkbox" checked={selected.size === rows.length && rows.length > 0} onChange={toggleAll} />
-                  </th>
-                )}
-                <Th>Form No</Th>
+                <th className="px-4 py-3 w-8">
+                  <input type="checkbox" checked={selected.size === rows.length && rows.length > 0} onChange={toggleAll} />
+                </th>
+                <th className="eyebrow px-4 py-3 font-normal text-left whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={toggleFormNoSort}
+                    className="inline-flex items-center gap-1 hover:text-ink transition-colors"
+                  >
+                    Form No
+                    <span className={`text-[0.6rem] leading-none ${activeSort === "form_no" ? "text-ink" : "text-ink-faint"}`}>
+                      {activeSort === "form_no" ? (activeDir === "asc" ? "▲" : "▼") : "↕"}
+                    </span>
+                  </button>
+                </th>
                 <Th>Date Received</Th>
                 <Th>Customer</Th>
                 <Th>Payment</Th>
                 <Th right>Amount</Th>
                 <Th>Cheque Deposit</Th>
                 <Th>Order</Th>
+                <Th>Progress</Th>
                 <Th>Assigned To</Th>
                 {canDelete && <Th right>Action</Th>}
               </tr>
@@ -134,11 +207,9 @@ export function OrdersTable({
                     onClick={() => router.push(`/orders/${r.id}`)}
                     className={`border-b border-line last:border-0 hover:bg-paper/60 transition-colors cursor-pointer ${isExpiring ? "bg-postal-tint/30" : ""}`}
                   >
-                    {canDelete && (
-                      <Td onClick={(e) => e.stopPropagation()}>
-                        <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggleOne(r.id)} />
-                      </Td>
-                    )}
+                    <Td onClick={(e) => e.stopPropagation()}>
+                      <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggleOne(r.id)} />
+                    </Td>
                     <Td>
                       <span className="font-mono">{r.form_no || <span className="text-ink-faint">—</span>}</span>
                       {r.extraction_status !== "done" && (
@@ -169,6 +240,7 @@ export function OrdersTable({
                     <Td right mono>{money(r.mail_order_amount)}</Td>
                     <Td><EncashmentBadge status={r.encashment_status} /></Td>
                     <Td><OrderBadge status={r.order_status} /></Td>
+                    <Td><OrderProgressBadge progress={r.progress} compact /></Td>
                     <Td>
                       {assigneeName(r.assignee_id) || <span className="text-ink-faint">Unassigned</span>}
                     </Td>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import type { RemarkRow } from "@/lib/types";
 import { ROLE_LABELS } from "@/lib/format";
 import type { UserRole } from "@/lib/types";
@@ -16,15 +16,20 @@ export function RemarksThread({ orderId }: { orderId: string }) {
   // section sits near Remarks instead of opening at the top).
   const listRef = useRef<HTMLDivElement>(null);
 
-  async function load() {
+  const load = useCallback(async () => {
     const res = await fetch(`/api/orders/${orderId}/remarks`);
     if (res.ok) {
       const data = await res.json();
       setRemarks(data.remarks);
     }
-  }
+  }, [orderId]);
 
-  useEffect(() => { load(); }, [orderId]);
+  // Fetch-on-mount for this order's remarks — the newer set-state-in-effect
+  // rule flags any effect whose callback eventually calls setState, but
+  // there's no external-system subscription to model here, just a plain
+  // per-order data load.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { load(); }, [load]);
   useEffect(() => {
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
