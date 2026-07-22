@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { EncashmentBadge, OrderBadge, ExtractionBadge } from "@/components/StatusBadge";
 import { OrderProgressBadge } from "@/components/OrderProgress";
 import { CustomerLink } from "@/components/CustomerLink";
@@ -38,6 +38,8 @@ export function OrdersTable({
     return t?.full_name || t?.email || "Someone";
   };
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   // Local copy so a delete removes the row instantly instead of waiting on
   // router.refresh() to re-run the whole page's server queries. Re-synced
   // whenever the server sends new rows (pagination, filters, that refresh).
@@ -62,6 +64,20 @@ export function OrdersTable({
     } finally {
       setRetrying(prev => { const next = new Set(prev); next.delete(id); return next; });
     }
+  }
+
+  // Form No sort — first click sorts ascending, click again to flip to
+  // descending; any other filter change (search, status, etc.) resets
+  // pagination to page 1 the same way, since "page" is simply dropped here.
+  const activeSort = searchParams.get("sort");
+  const activeDir = searchParams.get("dir") ?? "desc";
+  function toggleFormNoSort() {
+    const nextDir = activeSort === "form_no" && activeDir === "asc" ? "desc" : "asc";
+    const usp = new URLSearchParams(searchParams.toString());
+    usp.set("sort", "form_no");
+    usp.set("dir", nextDir);
+    usp.delete("page");
+    router.push(`${pathname}?${usp.toString()}`);
   }
 
   function toggleAll() {
@@ -158,7 +174,18 @@ export function OrdersTable({
                 <th className="px-4 py-3 w-8">
                   <input type="checkbox" checked={selected.size === rows.length && rows.length > 0} onChange={toggleAll} />
                 </th>
-                <Th>Form No</Th>
+                <th className="eyebrow px-4 py-3 font-normal text-left whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={toggleFormNoSort}
+                    className="inline-flex items-center gap-1 hover:text-ink transition-colors"
+                  >
+                    Form No
+                    <span className={`text-[0.6rem] leading-none ${activeSort === "form_no" ? "text-ink" : "text-ink-faint"}`}>
+                      {activeSort === "form_no" ? (activeDir === "asc" ? "▲" : "▼") : "↕"}
+                    </span>
+                  </button>
+                </th>
                 <Th>Date Received</Th>
                 <Th>Customer</Th>
                 <Th>Payment</Th>

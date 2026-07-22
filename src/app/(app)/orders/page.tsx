@@ -13,9 +13,9 @@ export const dynamic = "force-dynamic";
 export default async function OrdersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string; encashment?: string; payment?: string; assignee?: string; page?: string }>;
+  searchParams: Promise<{ q?: string; status?: string; encashment?: string; payment?: string; assignee?: string; page?: string; sort?: string; dir?: string }>;
 }) {
-  const { q, status, encashment, payment, assignee, page: pageParam } = await searchParams;
+  const { q, status, encashment, payment, assignee, page: pageParam, sort, dir } = await searchParams;
   const page = Math.max(1, Number(pageParam) || 1);
 
   const supabase = await createClient();
@@ -26,8 +26,11 @@ export default async function OrdersPage({
   // below and are stripped back out before rows reach the client component.
   let query = supabase
     .from("mail_orders")
-    .select("id, form_no, date_received, customer_name, email, phone, address, city, state, zip, payment_method, amount_received, mail_order_amount, credit_card_number, credit_card_cvv, money_order_number, cheque_number, encashment_status, order_status, extraction_status, assignee_id, refund_reaching_on, created_at, form_saved_at", { count: "exact" })
-    .order("created_at", { ascending: false });
+    .select("id, form_no, date_received, customer_name, email, phone, address, city, state, zip, payment_method, amount_received, mail_order_amount, credit_card_number, credit_card_cvv, money_order_number, cheque_number, encashment_status, order_status, extraction_status, assignee_id, refund_reaching_on, created_at, form_saved_at", { count: "exact" });
+
+  query = sort === "form_no"
+    ? query.order("form_no", { ascending: dir !== "desc", nullsFirst: false })
+    : query.order("created_at", { ascending: false });
 
   if (q && q.trim()) {
     const term = q.trim();
@@ -110,11 +113,20 @@ export default async function OrdersPage({
       </div>
 
       <FilterBar
-        params={{ q, status, encashment, payment, assignee }}
+        params={{ q, status, encashment, payment, assignee, sort, dir }}
         searchPlaceholder="Search form no, customer, phone, email…"
         filters={[
           { key: "status", label: "Order Status", options: (Object.keys(ORDER_META) as OrderStatus[]).map(k => ({ value: k, label: ORDER_META[k].label })) },
-          { key: "encashment", label: "Cheque Deposit", options: (Object.keys(ENCASHMENT_META) as EncashmentStatus[]).map(k => ({ value: k, label: ENCASHMENT_META[k].label })) },
+          {
+            key: "encashment", label: "Cheque Deposit",
+            // "encashed" is a legacy alias for "deposited" (same label, same
+            // meaning) kept only so old rows still render correctly — it's
+            // deliberately excluded here so the filter doesn't offer two
+            // identical "Deposited" options.
+            options: (Object.keys(ENCASHMENT_META) as EncashmentStatus[])
+              .filter(k => k !== "encashed")
+              .map(k => ({ value: k, label: ENCASHMENT_META[k].label })),
+          },
           { key: "payment", label: "Payment", options: [
             { value: "credit_card", label: "Card" },
             { value: "money_order", label: "Money Order" },
@@ -141,7 +153,7 @@ export default async function OrdersPage({
       ) : (
         <>
           <OrdersTable rows={rows} canDelete={canUpload} teammates={teammates ?? []} />
-          <Pagination page={page} pageSize={PAGE_SIZE} total={total} params={{ q, status, encashment, payment, assignee }} />
+          <Pagination page={page} pageSize={PAGE_SIZE} total={total} params={{ q, status, encashment, payment, assignee, sort, dir }} />
         </>
       )}
     </div>
