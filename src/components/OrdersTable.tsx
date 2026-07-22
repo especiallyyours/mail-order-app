@@ -51,6 +51,7 @@ export function OrdersTable({
   const [target, setTarget] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [assigning, setAssigning] = useState(false);
   const [retrying, setRetrying] = useState<Set<string>>(new Set());
 
   async function retryExtraction(id: string) {
@@ -91,17 +92,60 @@ export function OrdersTable({
     }
   }
 
+  // Bulk assign is not role-gated — same "whose desk it's on" rule as the
+  // single-order assignee select — so it's available whenever rows are
+  // selected, independent of canDelete.
+  async function doBulkAssign(assigneeId: string) {
+    const ids = [...selected];
+    if (ids.length === 0) return;
+    setAssigning(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/orders", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids, assignee_id: assigneeId || null }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setError(data.error ?? "Assign failed."); return; }
+      setRows(prev => prev.map(r => (ids.includes(r.id) ? { ...r, assignee_id: assigneeId || null } : r)));
+      setSelected(new Set());
+      router.refresh();
+    } catch {
+      setError("Network error — please try again.");
+    } finally {
+      setAssigning(false);
+    }
+  }
+
   return (
     <>
-      {canDelete && selected.size > 0 && (
+      {selected.size > 0 && (
         <div className="flex items-center gap-3 mb-3 rounded-md border border-line-strong bg-surface px-3 py-2">
           <span className="text-sm">{selected.size} selected</span>
-          <button
-            onClick={() => setTarget([...selected])}
-            className="inline-flex items-center gap-1.5 rounded-md bg-postal text-white px-3 py-1.5 text-xs font-medium hover:bg-postal/90 transition-colors"
-          >
-            <TrashIcon className="w-3.5 h-3.5" /> Delete
-          </button>
+          <label className="flex items-center gap-1.5 text-xs">
+            <span className="text-ink-soft">Assign to</span>
+            <select
+              defaultValue=""
+              disabled={assigning}
+              onChange={(e) => { doBulkAssign(e.target.value); e.target.value = ""; }}
+              className="rounded-md border border-line-strong bg-surface px-2 py-1.5 text-xs outline-none focus:border-teal disabled:opacity-60"
+            >
+              <option value="" disabled>{assigning ? "Assigning…" : "Choose…"}</option>
+              <option value="">Unassigned</option>
+              {teammates.map(t => (
+                <option key={t.id} value={t.id}>{t.full_name || t.email || "Someone"}</option>
+              ))}
+            </select>
+          </label>
+          {canDelete && (
+            <button
+              onClick={() => setTarget([...selected])}
+              className="inline-flex items-center gap-1.5 rounded-md bg-postal text-white px-3 py-1.5 text-xs font-medium hover:bg-postal/90 transition-colors"
+            >
+              <TrashIcon className="w-3.5 h-3.5" /> Delete
+            </button>
+          )}
         </div>
       )}
       {error && <p className="text-sm text-postal mb-3">{error}</p>}
@@ -111,11 +155,9 @@ export function OrdersTable({
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-line bg-paper/60">
-                {canDelete && (
-                  <th className="px-4 py-3 w-8">
-                    <input type="checkbox" checked={selected.size === rows.length && rows.length > 0} onChange={toggleAll} />
-                  </th>
-                )}
+                <th className="px-4 py-3 w-8">
+                  <input type="checkbox" checked={selected.size === rows.length && rows.length > 0} onChange={toggleAll} />
+                </th>
                 <Th>Form No</Th>
                 <Th>Date Received</Th>
                 <Th>Customer</Th>
@@ -138,11 +180,9 @@ export function OrdersTable({
                     onClick={() => router.push(`/orders/${r.id}`)}
                     className={`border-b border-line last:border-0 hover:bg-paper/60 transition-colors cursor-pointer ${isExpiring ? "bg-postal-tint/30" : ""}`}
                   >
-                    {canDelete && (
-                      <Td onClick={(e) => e.stopPropagation()}>
-                        <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggleOne(r.id)} />
-                      </Td>
-                    )}
+                    <Td onClick={(e) => e.stopPropagation()}>
+                      <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggleOne(r.id)} />
+                    </Td>
                     <Td>
                       <span className="font-mono">{r.form_no || <span className="text-ink-faint">—</span>}</span>
                       {r.extraction_status !== "done" && (
