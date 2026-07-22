@@ -42,10 +42,23 @@ export async function POST(
   const { data: existing } = await admin
     .from("mail_orders").select("*").eq("id", orderId).single();
 
-  const updatePayload = { ...body.formData, form_saved_at: existing?.form_saved_at ?? new Date().toISOString() };
+  const updatePayload: Record<string, unknown> = { ...body.formData, form_saved_at: existing?.form_saved_at ?? new Date().toISOString() };
 
-  // Auto-set encashment_status to 'pending' (payment_method determines gating in UI)
-  // If switching to credit_card, the approver still checks bank — stays pending
+  // A credit card order with the full number + CVV on file has no
+  // cheque/money order to deposit, so treat it as settled automatically
+  // instead of leaving it in the approver's Pending queue. Switching back
+  // to Cheque/Money Order un-does that — there's now a real deposit for the
+  // approver to confirm.
+  const wasCreditCard = existing?.payment_method === "credit_card";
+  const isCreditCard = updatePayload.payment_method === "credit_card";
+  if (isCreditCard && updatePayload.credit_card_number && updatePayload.credit_card_cvv) {
+    updatePayload.encashment_status = "deposited";
+    updatePayload.date_deposited = existing?.date_deposited ?? new Date().toISOString().slice(0, 10);
+  } else if (wasCreditCard && !isCreditCard && existing?.encashment_status === "deposited") {
+    updatePayload.encashment_status = "pending";
+    updatePayload.date_deposited = null;
+  }
+
   const { error: updateErr } = await admin
     .from("mail_orders")
     .update(updatePayload)

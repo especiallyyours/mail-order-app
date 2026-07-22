@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasRole } from "@/lib/format";
+import { formNoFromFilename } from "@/lib/orderIngest";
 
 export const runtime = "nodejs";
 
@@ -47,7 +48,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ status: "error", filename: file.name, error: "File must be under 25 MB." });
   }
 
-  const formNo = file.name.replace(/\.[^./]+$/, "").trim();
+  const formNo = formNoFromFilename(file.name);
 
   const admin = createAdminClient();
   const { data: order } = await admin

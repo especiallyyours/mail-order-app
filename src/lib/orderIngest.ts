@@ -26,6 +26,14 @@ export function extOf(name: string, mime: string) {
   return mime.split("/")[1] ?? "bin";
 }
 
+// Scans are named after the physical form number (e.g. "1588.pdf" -> "1588")
+// — the filename is a more reliable source of truth than OCR, which can
+// misread a handwritten or low-quality form number.
+export function formNoFromFilename(name: string): string | null {
+  const stripped = name.replace(/\.[^./]+$/, "").trim();
+  return stripped || null;
+}
+
 export interface SaveScanInput {
   bytes: Buffer;
   mimeType: string;
@@ -70,6 +78,7 @@ export async function saveScanAsOrder(input: SaveScanInput): Promise<SaveScanRes
     extraction_status: "pending",
     encashment_status: "pending",
     order_status: "pending",
+    form_no: formNoFromFilename(originalFilename),
   });
   if (insertErr) {
     throw new OrderIngestError(500, insertErr.message);
@@ -106,7 +115,10 @@ export async function finalizeOrderExtraction(input: {
       await admin.from("mail_orders").update({
         extraction_status: "done",
         date_received: extracted.date_received,
-        form_no: extracted.form_no,
+        // form_no is not set here — it's already derived from the scan's
+        // filename at upload time (saveScanAsOrder), which is more reliable
+        // than OCR. See the fallback update just below for the one case
+        // where the filename didn't yield anything.
         customer_name: extracted.customer_name,
         phone: extracted.phone,
         email: extracted.email,
@@ -124,6 +136,13 @@ export async function finalizeOrderExtraction(input: {
         mail_order_amount: extracted.mail_order_amount,
         promo_code: extracted.promo_code,
       }).eq("id", orderId);
+
+      // Fallback only: fill form_no from the AI reading if the filename
+      // didn't produce one (e.g. a generically-named scan).
+      if (extracted.form_no) {
+        await admin.from("mail_orders").update({ form_no: extracted.form_no })
+          .eq("id", orderId).is("form_no", null);
+      }
 
       const extractedItems = (extracted.order_items ?? []).filter((it) => it.item_number);
       if (extractedItems.length > 0) {
