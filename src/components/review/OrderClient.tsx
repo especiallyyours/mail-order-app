@@ -10,7 +10,7 @@ import { HelpTip } from "@/components/HelpTip";
 import { Spinner } from "@/components/Spinner";
 import { EncashmentBadge, OrderBadge, RefundBadge, ExtractionBadge } from "@/components/StatusBadge";
 import { OrderProgressBadge } from "@/components/OrderProgress";
-import { money, fmtDate, daysUntil, hasRole, nextStepLabel } from "@/lib/format";
+import { money, daysUntil, hasRole, nextStepLabel } from "@/lib/format";
 import type { OrderProgress } from "@/lib/orderProgress";
 import type {
   UserRole, MailOrderRow, OrderItemRow, PaymentMethod,
