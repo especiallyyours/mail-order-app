@@ -42,7 +42,7 @@ export default async function OrderPage({
 
   return (
     <div className="w-full max-w-[1800px] mx-auto px-6 py-5">
-      <div className="flex items-center gap-3 mb-5">
+      <div className="sticky top-0 z-10 -mx-6 px-6 h-12 mb-5 bg-paper border-b border-line flex items-center gap-3">
         <Link href="/orders" className="eyebrow hover:text-ink transition-colors">← Orders</Link>
         <span className="text-line-strong">/</span>
         <span className="text-sm text-ink-soft truncate">

@@ -10,7 +10,11 @@ export function RemarksThread({ orderId }: { orderId: string }) {
   const [remarks, setRemarks] = useState<RemarkRow[]>([]);
   const [content, setContent] = useState("");
   const [saving, setSaving] = useState(false);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  // Scrolls only this thread's own list to its latest remark — never the
+  // page/main scroll region, which scrollIntoView would otherwise drag down
+  // to reveal this element (surfacing the order form scrolled to whatever
+  // section sits near Remarks instead of opening at the top).
+  const listRef = useRef<HTMLDivElement>(null);
 
   async function load() {
     const res = await fetch(`/api/orders/${orderId}/remarks`);
@@ -21,7 +25,10 @@ export function RemarksThread({ orderId }: { orderId: string }) {
   }
 
   useEffect(() => { load(); }, [orderId]);
-  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [remarks]);
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [remarks]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -41,7 +48,7 @@ export function RemarksThread({ orderId }: { orderId: string }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
+      <div ref={listRef} className="space-y-3 max-h-64 overflow-y-auto pr-1">
         {remarks.length === 0 ? (
           <p className="text-sm text-ink-faint">No remarks yet.</p>
         ) : (
@@ -58,7 +65,6 @@ export function RemarksThread({ orderId }: { orderId: string }) {
             </div>
           ))
         )}
-        <div ref={bottomRef} />
       </div>
 
       <form onSubmit={submit} className="flex gap-2">
