@@ -69,7 +69,9 @@ export function OrdersTable({
   // Form No sort — first click sorts ascending, click again to flip to
   // descending; any other filter change (search, status, etc.) resets
   // pagination to page 1 the same way, since "page" is simply dropped here.
-  const activeSort = searchParams.get("sort");
+  // Orders are sorted by form_no descending by default (see orders/page.tsx),
+  // so absence of a sort param still counts as an active form_no/desc sort.
+  const activeSort = searchParams.get("sort") ?? "form_no";
   const activeDir = searchParams.get("dir") ?? "desc";
   function toggleFormNoSort() {
     const nextDir = activeSort === "form_no" && activeDir === "asc" ? "desc" : "asc";
