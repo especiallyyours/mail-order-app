@@ -12,7 +12,7 @@ export default async function DocumentsPage() {
 
   const { data: orders } = await supabase
     .from("mail_orders")
-    .select("id, file_path, original_filename, mime_type, customer_name, email, form_no, uploader_id, entry_mode, created_at")
+    .select("id, file_path, original_filename, mime_type, customer_name, email, customer_id, form_no, uploader_id, entry_mode, created_at")
     .not("file_path", "is", null)
     .order("created_at", { ascending: false })
     .limit(300);
@@ -81,7 +81,7 @@ export default async function DocumentsPage() {
                       {r.form_no || "—"}
                     </Link>
                   </Td>
-                  <Td><CustomerLink name={r.customer_name} email={r.email} id={r.id} /></Td>
+                  <Td><CustomerLink name={r.customer_name} email={r.email} customerId={r.customer_id} /></Td>
                   <Td>{r.uploader_id ? (uploaderMap.get(r.uploader_id) ?? "—") : "—"}</Td>
                   <Td mono>{fmtDate(r.created_at)}</Td>
                   <Td right>

@@ -5,10 +5,47 @@ import { hasRole } from "@/lib/format";
 
 export const runtime = "nodejs";
 
-// "Customers" aren't a real table — each one is mail_orders rows grouped by
-// lower(email || customer_name). Deleting a customer deletes every one of
-// their orders (cascades to order_items/remarks/cx_log; audit_log rows are
-// kept with mail_order_id set null).
+// Search-as-you-type for the Name/Phone/Email fields on the order form —
+// same shape as GET /api/items. No role gate: any signed-in user may look
+// up existing customers (read-only). order_count rides along via the
+// customer_id FK so the order form can show "N previous orders" in its
+// match alert without a second round trip.
+export async function GET(request: Request) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+
+  const { searchParams } = new URL(request.url);
+  const q = searchParams.get("q") ?? "";
+  if (!q.trim()) return NextResponse.json({ customers: [] });
+
+  const { data, error } = await supabase
+    .from("customers")
+    .select("*, orders:mail_orders(count)")
+    .or(`customer_name.ilike.%${q}%,phone.ilike.%${q}%,email.ilike.%${q}%`)
+    .order("customer_name")
+    .limit(10);
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  const customers = (data ?? []).map((c) => ({
+    id: c.id,
+    customer_name: c.customer_name,
+    phone: c.phone,
+    email: c.email,
+    address: c.address,
+    city: c.city,
+    state: c.state,
+    zip: c.zip,
+    order_count: (c.orders as { count: number }[] | null)?.[0]?.count ?? 0,
+  }));
+
+  return NextResponse.json({ customers });
+}
+
+// Deletes a customer and every order that belongs to them (cascades to
+// order_items/remarks/cx_log/payment_instruments via mail_orders.customer_id
+// on delete cascade; audit_log rows are kept with mail_order_id set null).
 export async function DELETE(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -21,24 +58,17 @@ export async function DELETE(request: Request) {
   }
 
   const body = await request.json() as { keys?: string[] };
-  const keys = new Set((body.keys ?? []).filter(Boolean).map((k) => k.toLowerCase()));
-  if (keys.size === 0) {
+  const ids = (body.keys ?? []).filter(Boolean);
+  if (ids.length === 0) {
     return NextResponse.json({ error: "No customers selected." }, { status: 400 });
   }
 
   const admin = createAdminClient();
-  const { data: rows, error: fetchErr } = await admin
-    .from("mail_orders").select("id, email, customer_name");
-  if (fetchErr) return NextResponse.json({ error: fetchErr.message }, { status: 500 });
-
-  const idsToDelete = (rows ?? [])
-    .filter((r) => keys.has((r.email || r.customer_name || r.id).toLowerCase()))
-    .map((r) => r.id);
-
-  if (idsToDelete.length === 0) return NextResponse.json({ deleted: 0 });
-
-  const { error } = await admin.from("mail_orders").delete().in("id", idsToDelete);
+  const { error, count } = await admin
+    .from("customers")
+    .delete({ count: "exact" })
+    .in("id", ids);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  return NextResponse.json({ deleted: idsToDelete.length });
+  return NextResponse.json({ deleted: count ?? ids.length });
 }

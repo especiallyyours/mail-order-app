@@ -13,22 +13,24 @@ export default async function CustomerDetailPage({
 }: {
   params: Promise<{ key: string }>;
 }) {
-  const { key: rawKey } = await params;
-  const key = decodeURIComponent(rawKey).toLowerCase();
+  // A real customers.id (uuid) — not a derived string — so this page always
+  // shows every order/document/finance record that belongs to this one real
+  // person, regardless of which fields happened to be filled in on any
+  // given order.
+  const { key: customerId } = await params;
 
   const supabase = await createClient();
+  const { data: customer } = await supabase
+    .from("customers").select("*").eq("id", customerId).single();
+  if (!customer) notFound();
+
   const { data: orders } = await supabase
     .from("mail_orders")
     .select("*")
+    .eq("customer_id", customerId)
     .order("created_at", { ascending: false });
 
-  const customerOrders = (orders ?? []).filter(
-    (o) => (o.email || o.customer_name || o.id).toLowerCase() === key
-  );
-
-  if (customerOrders.length === 0) notFound();
-
-  const first = customerOrders[0];
+  const customerOrders = orders ?? [];
   const orderIds = customerOrders.map((o) => o.id);
 
   const { data: cxLogs } = await supabase
@@ -95,9 +97,9 @@ export default async function CustomerDetailPage({
         {/* Left column */}
         <div className="space-y-6">
           <ProfileCard
-            name={first.customer_name}
-            city={first.city}
-            state={first.state}
+            name={customer.customer_name}
+            city={customer.city}
+            state={customer.state}
             totalOrders={customerOrders.length}
             totalOrdered={totalOrdered}
             refundsCount={refundOrders.length}
@@ -105,12 +107,12 @@ export default async function CustomerDetailPage({
 
           <RailCard title="Contact & Address">
             <div className="divide-y divide-line">
-              <DetailRow label="Phone" value={first.phone} mono />
-              <DetailRow label="Email" value={first.email} />
-              <DetailRow label="Address" value={first.address} />
-              <DetailRow label="City" value={first.city} />
-              <DetailRow label="State" value={first.state} />
-              <DetailRow label="Zip" value={first.zip} mono />
+              <DetailRow label="Phone" value={customer.phone} mono />
+              <DetailRow label="Email" value={customer.email} />
+              <DetailRow label="Address" value={customer.address} />
+              <DetailRow label="City" value={customer.city} />
+              <DetailRow label="State" value={customer.state} />
+              <DetailRow label="Zip" value={customer.zip} mono />
             </div>
           </RailCard>
 
