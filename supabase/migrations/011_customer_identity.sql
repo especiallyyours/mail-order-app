@@ -72,10 +72,11 @@ grant select on public.mail_orders_view to authenticated;
 -- order are listed — never-saved bare scan-upload rows have no
 -- customer_id yet and are naturally excluded, instead of cluttering the
 -- directory as blank "—" rows the way the old per-row grouping did.
--- Existing columns (key, name, phone, email, city, state, order_count,
--- last_order_at) keep their original order for the same create-or-replace
--- reason as above; total_ordered is a new column appended at the end.
-create or replace view public.customer_directory as
+-- Dropped and recreated rather than `create or replace` — the old `key`
+-- column was text (a derived string), the new one is uuid, and Postgres
+-- refuses to change an existing view column's type in place.
+drop view if exists public.customer_directory;
+create view public.customer_directory as
 select
   c.id as key,
   c.customer_name as name,
