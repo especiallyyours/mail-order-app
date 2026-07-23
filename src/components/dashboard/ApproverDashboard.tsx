@@ -24,7 +24,7 @@ export async function ApproverDashboard({
     { data: refundRows },
   ] = await Promise.all([
     supabase
-      .from("mail_orders")
+      .from("mail_orders_view")
       .select("id, form_no, customer_name, email, payment_method, mail_order_amount, encashment_status, created_at")
       .eq("encashment_status", "pending")
       .order("created_at", { ascending: true }), // oldest first — nothing ages unactioned
@@ -37,7 +37,7 @@ export async function ApproverDashboard({
         .eq("encashment_status", "rejected"),
     ]),
     supabase
-      .from("mail_orders")
+      .from("mail_orders_view")
       .select("id, form_no, customer_name, refund_reaching_on")
       .not("refund_reaching_on", "is", null)
       .order("refund_reaching_on"),

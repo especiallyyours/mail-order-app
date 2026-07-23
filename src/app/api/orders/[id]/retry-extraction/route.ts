@@ -58,10 +58,13 @@ export async function POST(
   // form instead of relying on router.refresh() — OrderClient seeds its
   // editable state from props only once, at mount, so a refresh alone
   // doesn't reach fields the uploader is actively looking at.
-  const [{ data: updatedOrder }, { data: updatedItems }] = await Promise.all([
-    admin.from("mail_orders").select("*").eq("id", orderId).single(),
+  const [{ data: updatedOrder }, { data: updatedItems }, { data: updatedInstruments }] = await Promise.all([
+    admin.from("mail_orders_view").select("*").eq("id", orderId).single(),
     admin.from("order_items").select("*").eq("mail_order_id", orderId).order("position"),
+    admin.from("payment_instruments").select("*").eq("mail_order_id", orderId).order("position"),
   ]);
 
-  return NextResponse.json({ ok: true, order: updatedOrder, orderItems: updatedItems ?? [] });
+  return NextResponse.json({
+    ok: true, order: updatedOrder, orderItems: updatedItems ?? [], paymentInstruments: updatedInstruments ?? [],
+  });
 }

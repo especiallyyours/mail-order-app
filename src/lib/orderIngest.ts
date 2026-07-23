@@ -130,9 +130,8 @@ export async function finalizeOrderExtraction(input: {
         credit_card_number: extracted.credit_card_number,
         credit_card_expiry: extracted.credit_card_expiry,
         credit_card_cvv: extracted.credit_card_cvv,
-        money_order_number: extracted.money_order_number,
-        cheque_number: extracted.cheque_number,
-        amount_received: extracted.amount_received,
+        // money_order_number/cheque_number/amount_received are not set here —
+        // they're now payment_instruments rows, inserted just below.
         mail_order_amount: extracted.mail_order_amount,
         promo_code: extracted.promo_code,
       }).eq("id", orderId);
@@ -142,6 +141,26 @@ export async function finalizeOrderExtraction(input: {
       if (extracted.form_no) {
         await admin.from("mail_orders").update({ form_no: extracted.form_no })
           .eq("id", orderId).is("form_no", null);
+      }
+
+      // A customer can send more than one cheque/money order for one order —
+      // each becomes its own payment_instruments row, only for the physical
+      // payment methods (credit_card has no instrument to deposit).
+      if (extracted.payment_method === "cheque" || extracted.payment_method === "money_order") {
+        const extractedInstruments = (extracted.payment_instruments ?? []).filter(
+          (inst) => inst.instrument_number || inst.amount != null
+        );
+        if (extractedInstruments.length > 0) {
+          await admin.from("payment_instruments").insert(
+            extractedInstruments.map((inst, i) => ({
+              mail_order_id: orderId,
+              position: i,
+              instrument_type: extracted.payment_method,
+              instrument_number: inst.instrument_number,
+              amount: inst.amount,
+            }))
+          );
+        }
       }
 
       const extractedItems = (extracted.order_items ?? []).filter((it) => it.item_number);

@@ -10,6 +10,11 @@ export interface ExtractedItem {
   unit_price: number | null;
 }
 
+export interface ExtractedInstrument {
+  instrument_number: string | null;
+  amount: number | null;
+}
+
 export interface ExtractedOrder {
   date_received: string | null;
   form_no: string | null;
@@ -24,9 +29,9 @@ export interface ExtractedOrder {
   credit_card_number: string | null;
   credit_card_expiry: string | null;
   credit_card_cvv: string | null;
-  money_order_number: string | null;
-  cheque_number: string | null;
-  amount_received: number | null;
+  // One entry per cheque or money order visible on the form — a customer can
+  // send more than one to cover a single order. Empty for credit_card.
+  payment_instruments: ExtractedInstrument[];
   mail_order_amount: number | null;
   promo_code: string | null;
   order_items: ExtractedItem[];
@@ -50,9 +55,9 @@ Respond with ONLY a single JSON object — no markdown fences, no prose before o
   "credit_card_number": string | null,   // the full card number, every digit, not just the last 4
   "credit_card_expiry": string | null,
   "credit_card_cvv": string | null,      // the 3-4 digit security code, if written on the form
-  "money_order_number": string | null,
-  "cheque_number": string | null,
-  "amount_received": number | null,   // amount written on the cheque or money order
+  "payment_instruments": [
+    { "instrument_number": string | null, "amount": number | null }
+  ],  // one entry per cheque or money order visible on the form — a customer can send more than one to cover a single order; leave as an empty array if paying by credit card
   "mail_order_amount": number | null, // total order amount written on the form
   "promo_code": string | null,
   "order_items": [
@@ -60,7 +65,7 @@ Respond with ONLY a single JSON object — no markdown fences, no prose before o
   ]
 }
 
-Leave a field null if it is not present, blank, or illegible — never guess. Amounts must be plain numbers with no currency symbol or commas. Card number and CVV must be digits only, no spaces or dashes. List every line item the customer ordered.`;
+Leave a field null if it is not present, blank, or illegible — never guess. Amounts must be plain numbers with no currency symbol or commas. Card number and CVV must be digits only, no spaces or dashes. List every line item the customer ordered. If the customer sent more than one cheque or money order, list each separately in payment_instruments.`;
 
 function parseJson(text: string): ExtractedOrder | null {
   const trimmed = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");

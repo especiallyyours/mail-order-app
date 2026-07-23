@@ -11,7 +11,7 @@ export default async function FinancePage() {
   const supabase = await createClient();
 
   const { data: queue } = await supabase
-    .from("mail_orders")
+    .from("mail_orders_view")
     .select("id, form_no, customer_name, email, payment_method, mail_order_amount, encashment_status, date_deposited, date_encashed, created_at")
     .in("encashment_status", ["pending"])
     .order("created_at", { ascending: false });

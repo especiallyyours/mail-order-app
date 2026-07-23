@@ -18,7 +18,7 @@ export default async function CustomerDetailPage({
 
   const supabase = await createClient();
   const { data: orders } = await supabase
-    .from("mail_orders")
+    .from("mail_orders_view")
     .select("*")
     .order("created_at", { ascending: false });
 

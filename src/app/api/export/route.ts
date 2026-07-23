@@ -30,7 +30,7 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
 
   const { data, error } = await supabase
-    .from("mail_orders")
+    .from("mail_orders_view")
     .select("*")
     .order("created_at", { ascending: false });
 

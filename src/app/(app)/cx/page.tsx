@@ -11,13 +11,13 @@ export default async function CxQueuePage() {
   const supabase = await createClient();
 
   const { data: bounced } = await supabase
-    .from("mail_orders")
+    .from("mail_orders_view")
     .select("id, form_no, customer_name, phone, email, mail_order_amount, encashment_status, created_at")
     .eq("encashment_status", "rejected")
     .order("created_at", { ascending: false });
 
   const { data: refundExp } = await supabase
-    .from("mail_orders")
+    .from("mail_orders_view")
     .select("id, form_no, customer_name, phone, email, refund_amount, refund_reaching_on, encashment_status")
     .not("refund_reaching_on", "is", null)
     .order("refund_reaching_on");
