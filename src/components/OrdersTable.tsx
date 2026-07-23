@@ -17,6 +17,7 @@ type Row = {
   date_received: string | null;
   customer_name: string | null;
   email: string | null;
+  customer_id: string | null;
   payment_method: string | null;
   mail_order_amount: number | null;
   encashment_status: EncashmentStatus;
@@ -230,7 +231,7 @@ export function OrdersTable({
                       )}
                     </Td>
                     <Td mono>{fmtDate(r.date_received)}</Td>
-                    <Td onClick={(e) => e.stopPropagation()}><CustomerLink name={r.customer_name} email={r.email} id={r.id} /></Td>
+                    <Td onClick={(e) => e.stopPropagation()}><CustomerLink name={r.customer_name} email={r.email} customerId={r.customer_id} /></Td>
                     <Td>
                       <span className="eyebrow">
                         {r.payment_method === "credit_card" ? "Card"

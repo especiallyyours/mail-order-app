@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { CustomerLink } from "@/components/CustomerLink";
 import { money, fmtDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +23,7 @@ export default async function ItemDetailPage({
 
   const { data: orderItems } = await supabase
     .from("order_items")
-    .select("*, mail_orders!inner(id, form_no, customer_name, created_at, order_status)")
+    .select("*, mail_orders!inner(id, form_no, customer_name, email, customer_id, created_at, order_status)")
     .eq("item_number", itemNumber)
     .order("position");
 
@@ -33,7 +34,7 @@ export default async function ItemDetailPage({
     line_total: number | null;
     size: string | null;
     color: string | null;
-    mail_orders: { id: string; form_no: string | null; customer_name: string | null; created_at: string; order_status: string };
+    mail_orders: { id: string; form_no: string | null; customer_name: string | null; email: string | null; customer_id: string | null; created_at: string; order_status: string };
   }>;
 
   const totalQty = rows.reduce((s, r) => s + (r.qty ?? 0), 0);
@@ -83,9 +84,12 @@ export default async function ItemDetailPage({
                     </Link>
                   </Td>
                   <Td>
-                    <Link href={`/customers/${encodeURIComponent((r.mail_orders.customer_name ?? r.mail_orders.id).toLowerCase())}`} className="hover:text-teal">
-                      {r.mail_orders.customer_name || "Unnamed"}
-                    </Link>
+                    <CustomerLink
+                      name={r.mail_orders.customer_name}
+                      email={r.mail_orders.email}
+                      customerId={r.mail_orders.customer_id}
+                      className="hover:text-teal"
+                    />
                   </Td>
                   <Td mono>{fmtDate(r.mail_orders.created_at)}</Td>
                   <Td right mono>{r.qty ?? "—"}</Td>

@@ -9,13 +9,27 @@ import type { ImportBatchRow } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewOrderPage() {
+export default async function NewOrderPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ customerId?: string }>;
+}) {
+  const { customerId } = await searchParams;
+
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   const { data: profile } = await supabase
     .from("profiles").select("role").eq("id", user!.id).single();
   const roles = profile?.role ?? ["uploader"];
   const canUpload = hasRole(roles, "uploader");
+
+  // Arrived via a customer's "+ Add order"/"+ Add document" button — the new
+  // scan gets attached to this customer at upload time (before AI even reads
+  // it), so it shows up on their profile immediately regardless of what the
+  // scan says.
+  const targetCustomer = customerId
+    ? (await supabase.from("customers").select("id, customer_name, phone, email").eq("id", customerId).single()).data
+    : null;
 
   let importBatches: ImportBatchRow[] = [];
   if (canUpload) {
@@ -55,10 +69,27 @@ export default async function NewOrderPage() {
 
       {canUpload ? (
         <div className="space-y-6">
+          {customerId && (
+            <div className="rounded-xl border border-teal/30 bg-teal-tint px-4 py-3">
+              {targetCustomer ? (
+                <p className="text-sm text-ink">
+                  Uploading for <span className="font-semibold">{targetCustomer.customer_name || "this customer"}</span>
+                  {targetCustomer.phone || targetCustomer.email ? (
+                    <span className="text-ink-soft"> — {[targetCustomer.phone, targetCustomer.email].filter(Boolean).join(" · ")}</span>
+                  ) : null}
+                  . New scans will be attached to their profile.{" "}
+                  <Link href="/orders/new" className="text-teal hover:underline">Not them? Upload without linking →</Link>
+                </p>
+              ) : (
+                <p className="text-sm text-postal">That customer couldn&rsquo;t be found — uploads here won&rsquo;t be linked to anyone.</p>
+              )}
+            </div>
+          )}
+
           <div className="rounded-xl border border-line bg-surface p-6 shadow-card">
             <h2 className="font-[family-name:var(--font-display)] font-semibold mb-1">Upload scans</h2>
             <p className="text-sm text-ink-soft mb-4">PDF or image of the physical mail order form — drop one or a whole batch at once.</p>
-            <Uploader />
+            <Uploader customerId={targetCustomer?.id} />
           </div>
 
           <div className="rounded-xl border border-line bg-surface p-6 shadow-card">

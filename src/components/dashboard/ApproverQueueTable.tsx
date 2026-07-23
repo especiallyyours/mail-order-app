@@ -9,6 +9,7 @@ type Row = {
   form_no: string | null;
   customer_name: string | null;
   email: string | null;
+  customer_id: string | null;
   payment_method: string | null;
   mail_order_amount: number | null;
   created_at: string;
@@ -38,7 +39,7 @@ export function ApproverQueueTable({ rows }: { rows: Row[] }) {
             >
               <td className="px-4 py-3 font-mono">{r.form_no || "—"}</td>
               <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                <CustomerLink name={r.customer_name} email={r.email} id={r.id} />
+                <CustomerLink name={r.customer_name} email={r.email} customerId={r.customer_id} />
               </td>
               <td className="px-4 py-3 eyebrow">
                 {r.payment_method === "money_order" ? "Money Order" : r.payment_method === "cheque" ? "Cheque" : "—"}

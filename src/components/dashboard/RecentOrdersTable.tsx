@@ -10,6 +10,7 @@ type Row = {
   id: string;
   customer_name: string | null;
   email: string | null;
+  customer_id: string | null;
   date_received: string | null;
   mail_order_amount: number | null;
   encashment_status: EncashmentStatus;
@@ -40,7 +41,7 @@ export function RecentOrdersTable({ rows }: { rows: Row[] }) {
                 className="border-b border-line last:border-0 hover:bg-paper/60 transition-colors cursor-pointer"
               >
                 <Td onClick={(e) => e.stopPropagation()}>
-                  <CustomerLink name={r.customer_name} email={r.email} id={r.id} />
+                  <CustomerLink name={r.customer_name} email={r.email} customerId={r.customer_id} />
                 </Td>
                 <Td mono>{fmtDate(r.date_received)}</Td>
                 <Td right mono>{money(r.mail_order_amount)}</Td>
