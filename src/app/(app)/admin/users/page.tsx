@@ -4,6 +4,7 @@ import { hasRole } from "@/lib/format";
 import type { UserRole } from "@/lib/types";
 import { RoleEditor } from "./RoleEditor";
 import { AddUserForm } from "./AddUserForm";
+import { DeleteUserButton } from "./DeleteUserButton";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,7 @@ export default async function AdminUsersPage() {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-line bg-paper/60">
-              <Th>Name</Th><Th>Email</Th><Th>Role</Th>
+              <Th>Name</Th><Th>Email</Th><Th>Role</Th><Th>{""}</Th>
             </tr>
           </thead>
           <tbody>
@@ -40,6 +41,9 @@ export default async function AdminUsersPage() {
                 <Td mono>{u.email}</Td>
                 <Td>
                   <RoleEditor userId={u.id} currentRoles={u.role as UserRole[]} isSelf={u.id === user!.id} />
+                </Td>
+                <Td>
+                  <DeleteUserButton userId={u.id} email={u.email} isSelf={u.id === user!.id} />
                 </Td>
               </tr>
             ))}
