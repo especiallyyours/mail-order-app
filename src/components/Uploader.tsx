@@ -21,7 +21,7 @@ interface QueueItem {
 
 const CONCURRENCY = 4;
 
-export function Uploader() {
+export function Uploader({ customerId }: { customerId?: string }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -36,6 +36,7 @@ export function Uploader() {
     updateItem(item.key, { status: "uploading" });
     const form = new FormData();
     form.append("file", item.file);
+    if (customerId) form.append("customerId", customerId);
     try {
       const res = await fetch("/api/orders", { method: "POST", body: form });
       const data = await res.json();

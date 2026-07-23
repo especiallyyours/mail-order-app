@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { EncashmentBadge, OrderBadge, RefundBadge } from "@/components/StatusBadge";
-import { money, fmtDate } from "@/lib/format";
+import { money, fmtDate, hasRole } from "@/lib/format";
 import type { EncashmentStatus, OrderStatus, RefundStatus } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +20,11 @@ export default async function CustomerDetailPage({
   const { key: customerId } = await params;
 
   const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  const { data: profile } = await supabase
+    .from("profiles").select("role").eq("id", user!.id).single();
+  const canUpload = hasRole(profile?.role, "uploader");
+
   const { data: customer } = await supabase
     .from("customers").select("*").eq("id", customerId).single();
   if (!customer) notFound();
@@ -144,6 +149,9 @@ export default async function CustomerDetailPage({
         <div className="space-y-6">
           <RecordTable
             title="Orders"
+            action={canUpload && (
+              <AddButton href={`/orders/new?customerId=${customer.id}`} label="Add order" />
+            )}
             emptyText="No orders on record."
             columns={[
               { key: "form", label: "Form No" },
@@ -192,6 +200,9 @@ export default async function CustomerDetailPage({
 
           <RecordTable
             title="Documents"
+            action={canUpload && (
+              <AddButton href={`/orders/new?customerId=${customer.id}`} label="Add document" />
+            )}
             emptyText="No scans on file for this customer."
             columns={[
               { key: "file", label: "File" },
@@ -349,6 +360,19 @@ function RailCard({ title, children }: { title: string; children: React.ReactNod
   );
 }
 
+function AddButton({ href, label }: { href: string; label: string }) {
+  return (
+    <Link
+      href={href}
+      aria-label={label}
+      title={label}
+      className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-teal text-surface text-sm font-semibold leading-none hover:bg-teal-hover transition-colors"
+    >
+      +
+    </Link>
+  );
+}
+
 type Column = { key: string; label: string; align?: "right"; mono?: boolean };
 
 function RecordTable({
@@ -356,11 +380,13 @@ function RecordTable({
   columns,
   rows,
   emptyText,
+  action,
 }: {
   title: string;
   columns: Column[];
   rows: Record<string, React.ReactNode>[];
   emptyText: string;
+  action?: React.ReactNode;
 }) {
   return (
     <div className="rounded-xl border border-line bg-surface shadow-card overflow-hidden">
@@ -369,6 +395,7 @@ function RecordTable({
         <span className="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full bg-line font-mono text-[0.6875rem] text-ink-soft">
           {rows.length}
         </span>
+        {action && <div className="ml-auto">{action}</div>}
       </div>
       {rows.length === 0 ? (
         <Empty text={emptyText} bare />
