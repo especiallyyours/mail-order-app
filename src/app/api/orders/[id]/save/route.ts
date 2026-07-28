@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasRole } from "@/lib/format";
@@ -6,6 +6,7 @@ import { syncOrderRow } from "@/lib/googleSheets";
 import { normalizeEmail, normalizePhone } from "@/lib/customerMatch";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const TRACKED_FIELDS = [
   "date_received", "form_no", "customer_name", "phone", "email",
@@ -141,19 +142,19 @@ export async function POST(
     const { error: itemsErr } = await admin.from("order_items").insert(rows);
     if (itemsErr) return NextResponse.json({ error: itemsErr.message }, { status: 500 });
 
-    // Upsert each item into the item master so it's searchable in future orders
-    for (const it of body.orderItems) {
-      if (!it.item_number) continue;
-      await admin.from("items").upsert(
-        {
-          item_number: it.item_number,
-          item_name: it.item_name ?? null,
-          size: it.size ?? null,
-          color: it.color ?? null,
-          last_price: it.unit_price ?? null,
-        },
-        { onConflict: "item_number" }
-      );
+    // Upsert every item into the item master in one round-trip so it's
+    // searchable in future orders, instead of one request per item.
+    const itemMasterRows = body.orderItems
+      .filter((it) => it.item_number)
+      .map((it) => ({
+        item_number: it.item_number,
+        item_name: it.item_name ?? null,
+        size: it.size ?? null,
+        color: it.color ?? null,
+        last_price: it.unit_price ?? null,
+      }));
+    if (itemMasterRows.length > 0) {
+      await admin.from("items").upsert(itemMasterRows, { onConflict: "item_number" });
     }
   }
 
@@ -214,7 +215,10 @@ export async function POST(
     action: "saved",
   });
 
-  await syncOrderRow(orderId).catch(err => console.error("Sheets sync failed:", err));
+  // Sheets sync happens after the response goes out — same pattern as the
+  // upload handler in src/app/api/orders/route.ts — so saving a form doesn't
+  // make the uploader wait on 10+ sequential Google Sheets API round-trips.
+  after(() => syncOrderRow(orderId).catch(err => console.error("Sheets sync failed:", err)));
 
   return NextResponse.json({ ok: true });
 }

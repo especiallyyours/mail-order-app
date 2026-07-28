@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasRole } from "@/lib/format";
@@ -7,6 +7,7 @@ import { isFullyCleared } from "@/lib/paymentInstruments";
 import type { EncashmentStatus, OrderStatus } from "@/lib/types";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 export async function POST(
   request: Request,
@@ -79,7 +80,7 @@ export async function POST(
         new_value: u.encashment_status,
       });
     }
-    await syncOrderRow(orderId).catch(err => console.error("Sheets sync failed:", err));
+    after(() => syncOrderRow(orderId).catch(err => console.error("Sheets sync failed:", err)));
     return NextResponse.json({ ok: true });
   }
 
@@ -178,7 +179,7 @@ export async function POST(
     new_value: JSON.stringify(updateData),
   });
 
-  await syncOrderRow(orderId).catch(err => console.error("Sheets sync failed:", err));
+  after(() => syncOrderRow(orderId).catch(err => console.error("Sheets sync failed:", err)));
 
   return NextResponse.json({ ok: true });
 }

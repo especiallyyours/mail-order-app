@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasRole } from "@/lib/format";
@@ -6,6 +6,7 @@ import { syncOrderRow } from "@/lib/googleSheets";
 import type { CxStatus } from "@/lib/types";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 export async function POST(
   request: Request,
@@ -53,7 +54,10 @@ export async function POST(
     new_value: body.notes ?? "",
   });
 
-  await syncOrderRow(orderId).catch(err => console.error("Sheets sync failed:", err));
+  // Sheets sync happens after the response goes out — same pattern as
+  // orders/[id]/save/route.ts and orders/[id]/status/route.ts, so the CX
+  // agent doesn't wait on a chain of Google Sheets API round-trips.
+  after(() => syncOrderRow(orderId).catch(err => console.error("Sheets sync failed:", err)));
 
   return NextResponse.json({ ok: true });
 }
