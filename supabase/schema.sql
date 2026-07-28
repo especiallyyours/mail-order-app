@@ -10,6 +10,7 @@
 drop table if exists public.audit_log        cascade;
 drop table if exists public.cx_log           cascade;
 drop table if exists public.remarks          cascade;
+drop table if exists public.payment_instruments cascade;
 drop table if exists public.order_items      cascade;
 drop table if exists public.refunds          cascade;
 drop table if exists public.shopify_results  cascade;
@@ -247,6 +248,11 @@ create table public.mail_orders (
   -- hidden until future phase:
   -- balance_due, due_status, items_not_placed, reason, delivery_status
 
+  -- set the first time an uploader saves the form (see migration 008) —
+  -- decides whether the order page opens straight into edit mode or a
+  -- read-only view with an "Edit" button
+  form_saved_at        timestamptz,
+
   created_at           timestamptz not null default now(),
   updated_at           timestamptz not null default now()
 );
@@ -276,6 +282,32 @@ create table public.order_items (
   created_at   timestamptz not null default now()
 );
 create index order_items_order_idx on public.order_items (mail_order_id, position);
+
+-- ---------------------------------------------------------------------------
+-- 6b. payment_instruments — one row per cheque/money order applied to an
+-- order (an order can have more than one). Each instrument clears
+-- independently — its own encashment_status/date_deposited/date_encashed —
+-- since real cheques/money orders don't all clear on the same day. The
+-- legacy scalar columns on mail_orders (cheque_number, money_order_number,
+-- amount_received, encashment_status, date_deposited, date_encashed) stay in
+-- place but are no longer written to once this table is in use; see
+-- mail_orders_view below, which recomputes those fields live from here.
+-- ---------------------------------------------------------------------------
+create table public.payment_instruments (
+  id                uuid primary key default gen_random_uuid(),
+  mail_order_id     uuid not null references public.mail_orders (id) on delete cascade,
+  position          int not null default 0,
+  instrument_type   public.payment_method not null check (instrument_type in ('money_order', 'cheque')),
+  instrument_number text,
+  amount            numeric(12,2),
+  encashment_status public.encashment_status not null default 'pending',
+  date_deposited    date,
+  date_encashed     date,
+  created_at        timestamptz not null default now(),
+  updated_at        timestamptz not null default now()
+);
+create index payment_instruments_order_idx  on public.payment_instruments (mail_order_id, position);
+create index payment_instruments_status_idx on public.payment_instruments (encashment_status);
 
 -- ---------------------------------------------------------------------------
 -- 7. remarks — threaded comments per order, append-only, all roles can view/add
@@ -339,6 +371,10 @@ drop trigger if exists customers_touch on public.customers;
 create trigger customers_touch before update on public.customers
   for each row execute function public.touch_updated_at();
 
+drop trigger if exists payment_instruments_touch on public.payment_instruments;
+create trigger payment_instruments_touch before update on public.payment_instruments
+  for each row execute function public.touch_updated_at();
+
 -- ---------------------------------------------------------------------------
 -- 11. Row Level Security
 -- ---------------------------------------------------------------------------
@@ -347,6 +383,7 @@ alter table public.items       enable row level security;
 alter table public.customers   enable row level security;
 alter table public.mail_orders    enable row level security;
 alter table public.order_items    enable row level security;
+alter table public.payment_instruments enable row level security;
 alter table public.remarks        enable row level security;
 alter table public.cx_log         enable row level security;
 alter table public.audit_log      enable row level security;
@@ -371,7 +408,7 @@ create policy profiles_update_self on public.profiles for update to authenticate
 do $$
 declare t text;
 begin
-  foreach t in array array['items','customers','mail_orders','order_items','remarks','cx_log','audit_log','import_batches'] loop
+  foreach t in array array['items','customers','mail_orders','order_items','payment_instruments','remarks','cx_log','audit_log','import_batches'] loop
     execute format('create policy %I_select on public.%I for select to authenticated using (true);', t, t);
     execute format('create policy %I_insert on public.%I for insert to authenticated with check (true);', t, t);
     execute format('create policy %I_update on public.%I for update to authenticated using (true);', t, t);
@@ -424,6 +461,63 @@ from public.mail_orders
 group by 1;
 
 grant select on public.customer_directory to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 14. mail_orders_view — read-only view recomputing the payment/encashment
+-- fields (cheque_number, money_order_number, amount_received,
+-- encashment_status, date_deposited, date_encashed) from payment_instruments
+-- instead of the legacy scalar columns on mail_orders, which the app stops
+-- writing to once payment_instruments is in use. Falls back to the legacy
+-- scalar columns only when an order has zero instrument rows (credit_card
+-- orders never get any). Every read call site that used to select from
+-- mail_orders for these fields now selects from this view instead — same
+-- column names, so it's a one-word swap with no other logic changes.
+--
+-- Keep the CASE expression below in lockstep with aggregateEncashmentStatus()
+-- in src/lib/paymentInstruments.ts: rejected wins over everything; "deposited"
+-- only when every instrument is deposited/encashed; else pending.
+-- ---------------------------------------------------------------------------
+create or replace view public.mail_orders_view as
+select
+  mo.id, mo.uploader_id, mo.file_path, mo.original_filename, mo.mime_type,
+  mo.entry_mode, mo.extraction_status, mo.import_batch_id,
+  mo.date_received, mo.form_no, mo.customer_name, mo.phone, mo.email,
+  mo.address, mo.city, mo.state, mo.zip,
+  mo.payment_method, mo.credit_card_number, mo.credit_card_expiry, mo.credit_card_cvv,
+  coalesce(pi.cheque_numbers, mo.cheque_number)           as cheque_number,
+  coalesce(pi.money_order_numbers, mo.money_order_number) as money_order_number,
+  coalesce(pi.amount_total, mo.amount_received)           as amount_received,
+  mo.mail_order_amount, mo.discount_type, mo.discount_value,
+  mo.shipping_fee, mo.tax_amount, mo.promo_code,
+  case
+    when pi.instrument_count is null or pi.instrument_count = 0 then mo.encashment_status
+    when pi.any_rejected then 'rejected'::public.encashment_status
+    when pi.all_cleared  then 'deposited'::public.encashment_status
+    else 'pending'::public.encashment_status
+  end as encashment_status,
+  coalesce(pi.date_deposited_max, mo.date_deposited) as date_deposited,
+  coalesce(pi.date_encashed_max,  mo.date_encashed)  as date_encashed,
+  mo.order_status, mo.assignee_id,
+  mo.shopify_order_number, mo.items_ordered, mo.shopify_order_value, mo.order_placement_remarks,
+  mo.refund_amount, mo.refund_confirmation, mo.refund_status, mo.date_refund_issued, mo.refund_reaching_on,
+  mo.form_saved_at, mo.created_at, mo.updated_at,
+  coalesce(pi.instrument_count, 0) as instrument_count
+from public.mail_orders mo
+left join lateral (
+  select
+    count(*)                                                             as instrument_count,
+    bool_or(p.encashment_status = 'rejected')                            as any_rejected,
+    bool_and(p.encashment_status in ('deposited', 'encashed'))           as all_cleared,
+    sum(p.amount)                                                        as amount_total,
+    max(p.date_deposited)                                                as date_deposited_max,
+    max(p.date_encashed)                                                 as date_encashed_max,
+    string_agg(p.instrument_number, ', ') filter (where p.instrument_type = 'cheque')      as cheque_numbers,
+    string_agg(p.instrument_number, ', ') filter (where p.instrument_type = 'money_order') as money_order_numbers
+  from public.payment_instruments p
+  where p.mail_order_id = mo.id
+) pi on true;
+
+grant select on public.mail_orders_view to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Done.

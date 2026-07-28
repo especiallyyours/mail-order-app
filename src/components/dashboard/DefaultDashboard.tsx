@@ -38,17 +38,17 @@ export async function DefaultDashboard({
     // recent orders list, needs-attention, and recent-activity feed (all
     // "recent", not totals).
     supabase
-      .from("mail_orders")
+      .from("mail_orders_view")
       .select("id, form_no, date_received, customer_name, email, customer_id, payment_method, mail_order_amount, encashment_status, order_status, refund_reaching_on, created_at")
       .order("created_at", { ascending: false })
       .limit(200),
     // Stat-row numbers are true totals, not scoped to the 200-row window above.
     Promise.all([
-      supabase.from("mail_orders").select("*", { count: "exact", head: true }),
-      supabase.from("mail_orders").select("*", { count: "exact", head: true }).gte("created_at", startOfMonth.toISOString()),
-      supabase.from("mail_orders").select("*", { count: "exact", head: true }).eq("order_status", "pending"),
-      supabase.from("mail_orders").select("*", { count: "exact", head: true }).eq("encashment_status", "pending"),
-      supabase.from("mail_orders").select("*", { count: "exact", head: true }).eq("order_status", "completed"),
+      supabase.from("mail_orders_view").select("*", { count: "exact", head: true }),
+      supabase.from("mail_orders_view").select("*", { count: "exact", head: true }).gte("created_at", startOfMonth.toISOString()),
+      supabase.from("mail_orders_view").select("*", { count: "exact", head: true }).eq("order_status", "pending"),
+      supabase.from("mail_orders_view").select("*", { count: "exact", head: true }).eq("encashment_status", "pending"),
+      supabase.from("mail_orders_view").select("*", { count: "exact", head: true }).eq("order_status", "completed"),
       supabase.from("customer_directory").select("*", { count: "exact", head: true }),
     ]),
     supabase
@@ -133,7 +133,7 @@ export async function DefaultDashboard({
   }
   const orderMap = new Map<string, { form_no: string | null; customer_name: string | null }>();
   if (orderIds.length > 0) {
-    const { data: refOrders } = await supabase.from("mail_orders").select("id, form_no, customer_name").in("id", orderIds);
+    const { data: refOrders } = await supabase.from("mail_orders_view").select("id, form_no, customer_name").in("id", orderIds);
     for (const o of refOrders ?? []) orderMap.set(o.id, { form_no: o.form_no, customer_name: o.customer_name });
   }
 

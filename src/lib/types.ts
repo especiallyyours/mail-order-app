@@ -135,6 +135,21 @@ export interface OrderItemRow {
   line_total: number | null;
 }
 
+export type InstrumentType = "money_order" | "cheque";
+
+export interface PaymentInstrumentRow {
+  id: string;
+  mail_order_id: string;
+  position: number;
+  instrument_type: InstrumentType;
+  instrument_number: string | null;
+  amount: number | null;
+  encashment_status: EncashmentStatus;
+  date_deposited: string | null;
+  date_encashed: string | null;
+  created_at: string;
+}
+
 export interface RemarkRow {
   id: string;
   mail_order_id: string;

@@ -11,6 +11,7 @@ const SPREADSHEET_ID = process.env.GOOGLE_SHEETS_SPREADSHEET_ID;
 
 const ORDERS_SHEET = "Orders";
 const ITEMS_SHEET = "OrderItems";
+const INSTRUMENTS_SHEET = "PaymentInstruments";
 
 // Mirrors src/app/api/export/route.ts's HEADERS exactly, plus a leading
 // "Order ID" column (used as the upsert lookup key — the CSV export has no
@@ -37,6 +38,11 @@ const ORDERS_HEADERS = [
 const ITEMS_HEADERS = [
   "Order ID", "Position", "Item Number", "Item Name", "Size", "Color",
   "Qty", "Unit Price", "Line Total",
+] as const;
+
+const INSTRUMENTS_HEADERS = [
+  "Order ID", "Position", "Type", "Instrument Number", "Amount",
+  "Encashment Status", "Date Deposited", "Date Encashed",
 ] as const;
 
 let cachedClient: sheets_v4.Sheets | null = null;
@@ -72,6 +78,9 @@ async function ensureSheetHeaders(sheets: sheets_v4.Sheets): Promise<void> {
     if (!existingTitles.has(ITEMS_SHEET)) {
       requests.push({ addSheet: { properties: { title: ITEMS_SHEET } } });
     }
+    if (!existingTitles.has(INSTRUMENTS_SHEET)) {
+      requests.push({ addSheet: { properties: { title: INSTRUMENTS_SHEET } } });
+    }
     if (requests.length > 0) {
       await sheets.spreadsheets.batchUpdate({ spreadsheetId: SPREADSHEET_ID!, requestBody: { requests } });
     }
@@ -87,6 +96,12 @@ async function ensureSheetHeaders(sheets: sheets_v4.Sheets): Promise<void> {
       range: `${ITEMS_SHEET}!A1`,
       valueInputOption: "RAW",
       requestBody: { values: [[...ITEMS_HEADERS]] },
+    });
+    await sheets.spreadsheets.values.update({
+      spreadsheetId: SPREADSHEET_ID!,
+      range: `${INSTRUMENTS_SHEET}!A1`,
+      valueInputOption: "RAW",
+      requestBody: { values: [[...INSTRUMENTS_HEADERS]] },
     });
 
     headersEnsured = true;
@@ -162,6 +177,32 @@ async function deleteOrderItemRows(sheets: sheets_v4.Sheets, orderId: string): P
   await sheets.spreadsheets.batchUpdate({ spreadsheetId: SPREADSHEET_ID!, requestBody: { requests } });
 }
 
+// Same delete-and-reappend pattern as deleteOrderItemRows, for the
+// PaymentInstruments tab.
+async function deletePaymentInstrumentRows(sheets: sheets_v4.Sheets, orderId: string): Promise<void> {
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: SPREADSHEET_ID!,
+    range: `${INSTRUMENTS_SHEET}!A2:A`,
+  });
+  const col = res.data.values ?? [];
+  const rowIndexes = col
+    .map((row, i) => (row[0] === orderId ? i + 2 : null))
+    .filter((i): i is number => i !== null);
+  if (rowIndexes.length === 0) return;
+
+  const instrumentsSheetId = await getSheetId(sheets, INSTRUMENTS_SHEET);
+  if (instrumentsSheetId == null) return;
+
+  const requests = rowIndexes
+    .sort((a, b) => b - a)
+    .map(rowNum => ({
+      deleteDimension: {
+        range: { sheetId: instrumentsSheetId, dimension: "ROWS" as const, startIndex: rowNum - 1, endIndex: rowNum },
+      },
+    }));
+  await sheets.spreadsheets.batchUpdate({ spreadsheetId: SPREADSHEET_ID!, requestBody: { requests } });
+}
+
 export async function syncOrderRow(orderId: string): Promise<void> {
   const sheets = getClient();
   if (!sheets) return;
@@ -169,9 +210,10 @@ export async function syncOrderRow(orderId: string): Promise<void> {
     await ensureSheetHeaders(sheets);
 
     const admin = createAdminClient();
-    const { data: order } = await admin.from("mail_orders").select("*").eq("id", orderId).single();
+    const { data: order } = await admin.from("mail_orders_view").select("*").eq("id", orderId).single();
     if (!order) return;
     const { data: items } = await admin.from("order_items").select("*").eq("mail_order_id", orderId).order("position");
+    const { data: instruments } = await admin.from("payment_instruments").select("*").eq("mail_order_id", orderId).order("position");
 
     const existingRow = await findRowByOrderId(sheets, ORDERS_SHEET, orderId);
     const orderRow = orderToRow(order, itemsRequestedSummary(items ?? []));
@@ -226,6 +268,23 @@ export async function syncOrderRow(orderId: string): Promise<void> {
         requestBody: { values: itemRows },
       });
     }
+
+    // Replace this order's PaymentInstruments rows entirely — same
+    // delete-and-reappend pattern as OrderItems above.
+    await deletePaymentInstrumentRows(sheets, orderId);
+    if (instruments && instruments.length > 0) {
+      const instrumentRows = instruments.map(inst => [
+        orderId, inst.position, inst.instrument_type, inst.instrument_number, inst.amount,
+        inst.encashment_status, inst.date_deposited, inst.date_encashed,
+      ]);
+      await sheets.spreadsheets.values.append({
+        spreadsheetId: SPREADSHEET_ID!,
+        range: `${INSTRUMENTS_SHEET}!A:A`,
+        valueInputOption: "RAW",
+        insertDataOption: "INSERT_ROWS",
+        requestBody: { values: instrumentRows },
+      });
+    }
   } catch (err) {
     console.error(`googleSheets: syncOrderRow(${orderId}) failed:`, err);
   }
@@ -252,6 +311,7 @@ export async function deleteOrderRow(orderId: string): Promise<void> {
       });
     }
     await deleteOrderItemRows(sheets, orderId);
+    await deletePaymentInstrumentRows(sheets, orderId);
   } catch (err) {
     console.error(`googleSheets: deleteOrderRow(${orderId}) failed:`, err);
   }

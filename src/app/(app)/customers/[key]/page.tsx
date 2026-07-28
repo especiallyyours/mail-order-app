@@ -30,7 +30,7 @@ export default async function CustomerDetailPage({
   if (!customer) notFound();
 
   const { data: orders } = await supabase
-    .from("mail_orders")
+    .from("mail_orders_view")
     .select("*")
     .eq("customer_id", customerId)
     .order("created_at", { ascending: false });

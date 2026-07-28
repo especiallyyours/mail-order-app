@@ -10,8 +10,8 @@ export const runtime = "nodejs";
 const TRACKED_FIELDS = [
   "date_received", "form_no", "customer_name", "phone", "email",
   "address", "city", "state", "zip", "payment_method",
-  "credit_card_number", "credit_card_expiry", "credit_card_cvv", "money_order_number",
-  "cheque_number", "amount_received", "mail_order_amount", "discount_type", "discount_value",
+  "credit_card_number", "credit_card_expiry", "credit_card_cvv",
+  "mail_order_amount", "discount_type", "discount_value",
   "shipping_fee", "tax_amount", "promo_code",
 ] as const;
 
@@ -35,6 +35,7 @@ export async function POST(
   const body = await request.json() as {
     formData: Record<string, unknown>;
     orderItems: Array<Record<string, unknown>>;
+    paymentInstruments: Array<Record<string, unknown>>;
   };
 
   const admin = createAdminClient();
@@ -154,6 +155,37 @@ export async function POST(
         { onConflict: "item_number" }
       );
     }
+  }
+
+  // Rebuild payment instruments (cheques/money orders) — same whole-array
+  // replace pattern as order_items above. Only the uploader-editable fields
+  // (instrument_type, instrument_number, amount) ever change here; a
+  // instrument's encashment_status/dates are seeded from whatever the client
+  // already had (set only by the approver via the "encashment" status-route
+  // path, never by this save route) and round-trip unchanged.
+  await admin.from("payment_instruments").delete().eq("mail_order_id", orderId);
+  if (body.paymentInstruments.length > 0) {
+    // Whitelist fields explicitly rather than spreading the raw client
+    // object — a batch insert requires every row to share the same column
+    // set, and a stray extra key on some rows but not others (e.g.
+    // `updated_at`, present on an instrument fetched from the DB but absent
+    // on a brand-new one added client-side) makes PostgREST fill it with
+    // NULL instead of its column default for the rows missing it, which
+    // violates payment_instruments.updated_at's not-null constraint.
+    const rows = body.paymentInstruments.map((inst, i) => ({
+      id: inst.id,
+      mail_order_id: orderId,
+      position: i,
+      instrument_type: inst.instrument_type,
+      instrument_number: inst.instrument_number ?? null,
+      amount: inst.amount ?? null,
+      encashment_status: inst.encashment_status,
+      date_deposited: inst.date_deposited ?? null,
+      date_encashed: inst.date_encashed ?? null,
+      created_at: (inst.created_at as string | null | undefined) ?? new Date().toISOString(),
+    }));
+    const { error: instrumentsErr } = await admin.from("payment_instruments").insert(rows);
+    if (instrumentsErr) return NextResponse.json({ error: instrumentsErr.message }, { status: 500 });
   }
 
   // Audit log — record changed fields

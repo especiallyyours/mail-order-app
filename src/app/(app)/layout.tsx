@@ -35,7 +35,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   if (showApproverQueue) {
     const { data } = await supabase
-      .from("mail_orders")
+      .from("mail_orders_view")
       .select("id, form_no, customer_name")
       .eq("encashment_status", "pending")
       .order("created_at", { ascending: false })
@@ -47,7 +47,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   if (showOrderManagerQueue) {
     const { data } = await supabase
-      .from("mail_orders")
+      .from("mail_orders_view")
       .select("id, form_no, customer_name")
       .in("encashment_status", ["deposited", "encashed"])
       .eq("order_status", "pending")
@@ -60,7 +60,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   if (showCxQueue) {
     const { data } = await supabase
-      .from("mail_orders")
+      .from("mail_orders_view")
       .select("id, form_no, customer_name")
       .eq("encashment_status", "rejected")
       .order("created_at", { ascending: false })
@@ -72,7 +72,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   if (showApproverQueue || showCxQueue) {
     const { data: refundRows } = await supabase
-      .from("mail_orders")
+      .from("mail_orders_view")
       .select("id, form_no, customer_name, refund_reaching_on")
       .not("refund_reaching_on", "is", null)
       .order("refund_reaching_on");

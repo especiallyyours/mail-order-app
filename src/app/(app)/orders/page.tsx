@@ -25,7 +25,7 @@ export default async function OrdersPage({
   // cheque/money-order numbers, form_saved_at) feed computeOrderProgress
   // below and are stripped back out before rows reach the client component.
   let query = supabase
-    .from("mail_orders")
+    .from("mail_orders_view")
     .select("id, form_no, date_received, customer_name, email, customer_id, phone, address, city, state, zip, payment_method, amount_received, mail_order_amount, credit_card_number, credit_card_cvv, money_order_number, cheque_number, encashment_status, order_status, extraction_status, assignee_id, refund_reaching_on, created_at, form_saved_at", { count: "exact" });
 
   // Default (no explicit sort) is form_no descending — the same order the

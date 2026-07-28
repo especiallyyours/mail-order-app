@@ -12,9 +12,10 @@ import { Spinner } from "@/components/Spinner";
 import { EncashmentBadge, OrderBadge, RefundBadge, ExtractionBadge } from "@/components/StatusBadge";
 import { OrderProgressBadge } from "@/components/OrderProgress";
 import { money, daysUntil, hasRole, nextStepLabel } from "@/lib/format";
+import { isFullyCleared, sumInstrumentAmounts } from "@/lib/paymentInstruments";
 import type { OrderProgress } from "@/lib/orderProgress";
 import type {
-  UserRole, MailOrderRow, OrderItemRow, PaymentMethod,
+  UserRole, MailOrderRow, OrderItemRow, PaymentInstrumentRow, InstrumentType, PaymentMethod,
   EncashmentStatus, OrderStatus, RefundStatus, ExtractionStatus, CxStatus, ItemRow,
 } from "@/lib/types";
 
@@ -129,6 +130,7 @@ function Section({ title, action, children }: { title: string; action?: React.Re
 export function OrderClient({
   order: initialOrder,
   orderItems: initialItems,
+  paymentInstruments: initialInstruments,
   scanUrl,
   role,
   userId,
@@ -137,6 +139,7 @@ export function OrderClient({
 }: {
   order: MailOrderRow;
   orderItems: OrderItemRow[];
+  paymentInstruments: PaymentInstrumentRow[];
   scanUrl: string | null;
   role: UserRole[];
   userId: string;
@@ -146,6 +149,12 @@ export function OrderClient({
   const router = useRouter();
   const [order, setOrder] = useState<MailOrderRow>(initialOrder);
   const [items, setItems] = useState<OrderItemRow[]>(initialItems);
+  const [instruments, setInstruments] = useState<PaymentInstrumentRow[]>(initialInstruments);
+  // Raw typed text per instrument, same trailing-decimal-point problem as
+  // qtyText/priceText above.
+  const [instrumentAmountText, setInstrumentAmountText] = useState<Record<string, string>>(() =>
+    Object.fromEntries(initialInstruments.map(inst => [inst.id, inst.amount != null ? String(inst.amount) : ""]))
+  );
   // Raw typed text for decimal fields, keyed by item id — kept separate from
   // the parsed numeric value so a trailing "." or "0" while typing (e.g.
   // "1.5") doesn't get stripped by re-rendering the rounded number on every
@@ -165,9 +174,6 @@ export function OrderClient({
   const [taxText, setTaxText] = useState(
     initialOrder.tax_amount != null ? String(initialOrder.tax_amount) : ""
   );
-  const [amountReceivedText, setAmountReceivedText] = useState(
-    initialOrder.amount_received != null ? String(initialOrder.amount_received) : ""
-  );
   const [mailOrderAmountText, setMailOrderAmountText] = useState(
     initialOrder.mail_order_amount != null ? String(initialOrder.mail_order_amount) : ""
   );
@@ -186,11 +192,13 @@ export function OrderClient({
       // so router.refresh() alone wouldn't reach fields already on screen.
       if (res.ok && data.order) {
         const freshItems = (data.orderItems ?? []) as OrderItemRow[];
+        const freshInstruments = (data.paymentInstruments ?? []) as PaymentInstrumentRow[];
         setOrder(data.order);
         setItems(freshItems);
+        setInstruments(freshInstruments);
         setQtyText(Object.fromEntries(freshItems.map(it => [it.id, it.qty != null ? String(it.qty) : ""])));
         setPriceText(Object.fromEntries(freshItems.map(it => [it.id, it.unit_price != null ? String(it.unit_price) : ""])));
-        setAmountReceivedText(data.order.amount_received != null ? String(data.order.amount_received) : "");
+        setInstrumentAmountText(Object.fromEntries(freshInstruments.map(inst => [inst.id, inst.amount != null ? String(inst.amount) : ""])));
         setMailOrderAmountText(data.order.mail_order_amount != null ? String(data.order.mail_order_amount) : "");
       }
       router.refresh();
@@ -255,7 +263,7 @@ export function OrderClient({
   // ── mismatch logic ──────────────────────────────────────────────────────
   const paymentAmount =
     order.payment_method === "cheque" || order.payment_method === "money_order"
-      ? order.amount_received
+      ? sumInstrumentAmounts(instruments)
       : null;
   const orderAmt = order.mail_order_amount;
   const mismatch =
@@ -291,11 +299,6 @@ export function OrderClient({
     setF("tax_amount", parseNum(text));
   }
 
-  function setAmountReceivedValue(text: string) {
-    setAmountReceivedText(text);
-    setF("amount_received", parseNum(text));
-  }
-
   function setMailOrderAmountValue(text: string) {
     setMailOrderAmountText(text);
     setF("mail_order_amount", parseNum(text));
@@ -329,9 +332,6 @@ export function OrderClient({
       credit_card_number: order.credit_card_number,
       credit_card_expiry: order.credit_card_expiry,
       credit_card_cvv: order.credit_card_cvv,
-      money_order_number: order.money_order_number,
-      cheque_number: order.cheque_number,
-      amount_received: order.amount_received,
       mail_order_amount: order.mail_order_amount,
       discount_type: order.discount_type,
       discount_value: order.discount_value,
@@ -342,7 +342,7 @@ export function OrderClient({
     const res = await fetch(`/api/orders/${order.id}/save`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ formData, orderItems: items }),
+      body: JSON.stringify({ formData, orderItems: items, paymentInstruments: instruments }),
     });
     const data = await res.json();
     setSaving(false);
@@ -396,7 +396,31 @@ export function OrderClient({
     setPriceText(prev => ({ ...prev, [items[i].id]: item.last_price != null ? String(item.last_price) : prev[items[i].id] }));
   }
 
-  const encClear = cardPaymentReady || order.encashment_status === "deposited" || order.encashment_status === "encashed";
+  // ── payment instrument helpers (cheque/money order — an order can have
+  // more than one, e.g. two money orders covering one order) ─────────────
+  function addInstrument(type: InstrumentType) {
+    const id = crypto.randomUUID();
+    setInstruments(prev => [...prev, {
+      id, mail_order_id: order.id, position: prev.length,
+      instrument_type: type, instrument_number: null, amount: null,
+      encashment_status: "pending", date_deposited: null, date_encashed: null,
+      created_at: new Date().toISOString(),
+    }]);
+    setInstrumentAmountText(prev => ({ ...prev, [id]: "" }));
+  }
+  function removeInstrument(i: number) {
+    setInstruments(prev => prev.filter((_, idx) => idx !== i));
+  }
+  function setInstrumentNumber(i: number, v: string) {
+    setInstruments(prev => prev.map((inst, idx) => idx === i ? { ...inst, instrument_number: v || null } : inst));
+  }
+  function setInstrumentAmount(i: number, text: string) {
+    const inst = instruments[i];
+    setInstrumentAmountText(prev => ({ ...prev, [inst.id]: text }));
+    setInstruments(prev => prev.map((row, idx) => idx === i ? { ...row, amount: parseNum(text) } : row));
+  }
+
+  const encClear = cardPaymentReady || isFullyCleared(instruments);
   // Who can advance the order status / place the order — order_manager
   // normally, or the uploader themselves for a card-ready order (no
   // approver hand-off needed since there's no cheque/money order to deposit).
@@ -609,22 +633,56 @@ export function OrderClient({
                 />
               </>
             )}
-            {order.payment_method === "money_order" && (
-              <>
-                <Field label="Money Order #" value={order.money_order_number ?? ""} onChange={v => setF("money_order_number", v || null)} mono disabled={!isUploader || !editing} />
-                <Field label="Amount Received" value={amountReceivedText} onChange={setAmountReceivedValue} mono disabled={!isUploader || !editing} />
-              </>
-            )}
-            {order.payment_method === "cheque" && (
-              <>
-                <Field label="Cheque #" value={order.cheque_number ?? ""} onChange={v => setF("cheque_number", v || null)} mono disabled={!isUploader || !editing} />
-                <Field label="Amount Received" value={amountReceivedText} onChange={setAmountReceivedValue} mono disabled={!isUploader || !editing} />
-              </>
+            {(order.payment_method === "money_order" || order.payment_method === "cheque") && (
+              <div className="col-span-2 space-y-2">
+                {instruments
+                  .map((inst, i) => ({ inst, i }))
+                  .filter(({ inst }) => inst.instrument_type === order.payment_method)
+                  .map(({ inst, i }) => {
+                    const locked = inst.encashment_status !== "pending";
+                    const label = inst.instrument_type === "cheque" ? "Cheque" : "Money Order";
+                    return (
+                      <div key={inst.id} className="rounded-lg border border-line p-2.5 bg-paper/60">
+                        <div className="flex items-center justify-between mb-1.5">
+                          <span className="eyebrow">{label} {i + 1}</span>
+                          {isUploader && editing && !locked && (
+                            <button onClick={() => removeInstrument(i)} className="text-xs text-postal hover:underline">Remove</button>
+                          )}
+                          {locked && <span className="text-xs text-ink-faint">Locked — already {inst.encashment_status === "rejected" ? "bounced" : "deposited"}</span>}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Field
+                            label={`${label} #`}
+                            value={inst.instrument_number ?? ""}
+                            onChange={v => setInstrumentNumber(i, v)}
+                            mono
+                            disabled={!isUploader || !editing || locked}
+                          />
+                          <Field
+                            label="Amount"
+                            value={instrumentAmountText[inst.id] ?? ""}
+                            onChange={v => setInstrumentAmount(i, v)}
+                            mono
+                            disabled={!isUploader || !editing || locked}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                {isUploader && editing && (
+                  <button
+                    onClick={() => addInstrument(order.payment_method as InstrumentType)}
+                    className="text-sm text-teal hover:underline"
+                  >
+                    + Add {order.payment_method === "cheque" ? "Cheque" : "Money Order"}
+                  </button>
+                )}
+              </div>
             )}
 
             <Field
               label="Mail Order Amount"
-              labelExtra={<HelpTip text="The total value of this order. We compare it against the Amount Received (cheque/money order) to flag overpayment or underpayment." />}
+              labelExtra={<HelpTip text="The total value of this order. We compare it against the combined amount of all cheques/money orders to flag overpayment or underpayment." />}
               value={mailOrderAmountText}
               onChange={setMailOrderAmountValue}
               mono
@@ -808,7 +866,7 @@ export function OrderClient({
         {/* Check/Encashment Approver panel — not needed for a credit card
             order where the full number + CVV are already on file, since
             there's no cheque/money order to deposit */}
-        {isApprover && !cardPaymentReady && <EncashmentPanel order={order} />}
+        {isApprover && !cardPaymentReady && <InstrumentStatusPanel orderId={order.id} instruments={instruments} />}
 
         {/* Order Status — visible to every role; only order_manager/admin can
             edit it, and only once Cheque Deposit Status is cleared. A
@@ -902,10 +960,22 @@ function AssigneePanel({
   );
 }
 
-function EncashmentPanel({ order }: { order: MailOrderRow }) {
+// Approver panel — one row per cheque/money order, each with its own
+// status/date, since they can clear on different days. Submits all rows in
+// one call to keep the "one action, one toast" feel of the other panels.
+function InstrumentStatusPanel({
+  orderId, instruments,
+}: {
+  orderId: string;
+  instruments: PaymentInstrumentRow[];
+}) {
   const router = useRouter();
-  const [status, setStatus] = useState<EncashmentStatus>(order.encashment_status as EncashmentStatus);
-  const [deposited, setDeposited] = useState(order.date_deposited ?? "");
+  const [statusMap, setStatusMap] = useState<Record<string, EncashmentStatus>>(() =>
+    Object.fromEntries(instruments.map(i => [i.id, i.encashment_status]))
+  );
+  const [dateMap, setDateMap] = useState<Record<string, string>>(() =>
+    Object.fromEntries(instruments.map(i => [i.id, i.date_deposited ?? ""]))
+  );
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -918,31 +988,47 @@ function EncashmentPanel({ order }: { order: MailOrderRow }) {
 
   async function submit() {
     setBusy(true); setErr(null); setToast(null);
-    const result = await updateOrderStatus(order.id, "encashment", { encashment_status: status, date_deposited: deposited || null });
+    const result = await updateOrderStatus(orderId, "encashment", {
+      instruments: instruments.map(inst => ({
+        id: inst.id,
+        encashment_status: statusMap[inst.id],
+        date_deposited: dateMap[inst.id] || null,
+      })),
+    });
     setBusy(false);
     if (!result.ok) { setErr(result.error); return; }
     setToast("Updated."); router.refresh();
   }
 
+  if (instruments.length === 0) return null;
+
   return (
-    <Section title="Cheque Deposit Status">
-      <div className="grid grid-cols-2 gap-2.5">
-        <div className="col-span-2">
-          <span className="eyebrow block mb-1">Status</span>
-          <select
-            value={status}
-            onChange={e => setStatus(e.target.value as EncashmentStatus)}
-            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal"
-          >
-            {opts.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
-        </div>
-        <label className="block">
-          <span className="eyebrow block mb-1">Date Deposited</span>
-          <input type="date" value={deposited} onChange={e => setDeposited(e.target.value)}
-            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal" />
-        </label>
-        <div className="col-span-2 flex items-center gap-3">
+    <Section title="Cheque / Money Order Deposit Status">
+      <div className="space-y-2.5">
+        {instruments.map(inst => (
+          <div key={inst.id} className="rounded-lg border border-line p-2.5">
+            <div className="flex items-center justify-between text-xs text-ink-soft mb-1.5">
+              <span>{inst.instrument_type === "cheque" ? "Cheque" : "Money Order"} #{inst.instrument_number ?? "—"}</span>
+              <span className="font-mono">{money(inst.amount)}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={statusMap[inst.id]}
+                onChange={e => setStatusMap(prev => ({ ...prev, [inst.id]: e.target.value as EncashmentStatus }))}
+                className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal"
+              >
+                {opts.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+              <input
+                type="date"
+                value={dateMap[inst.id] ?? ""}
+                onChange={e => setDateMap(prev => ({ ...prev, [inst.id]: e.target.value }))}
+                className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal"
+              />
+            </div>
+          </div>
+        ))}
+        <div className="flex items-center gap-3">
           <button
             onClick={submit}
             disabled={busy}

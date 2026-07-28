@@ -19,13 +19,16 @@ export default async function OrderPage({
 
   const supabase = await createClient();
 
-  // order/items/teammates depend only on the route param, and getUser()
-  // doesn't depend on any of them — all four fire together instead of one
-  // round trip after another.
-  const [{ data: { user } }, { data: order }, { data: items }, { data: teammates }] = await Promise.all([
+  // order/items/instruments/teammates depend only on the route param, and
+  // getUser() doesn't depend on any of them — all five fire together instead
+  // of one round trip after another. The order itself comes from
+  // mail_orders_view so its encashment_status/amount_received/etc. already
+  // reflect the payment_instruments aggregate, not the frozen legacy columns.
+  const [{ data: { user } }, { data: order }, { data: items }, { data: instruments }, { data: teammates }] = await Promise.all([
     supabase.auth.getUser(),
-    supabase.from("mail_orders").select("*").eq("id", id).single(),
+    supabase.from("mail_orders_view").select("*").eq("id", id).single(),
     supabase.from("order_items").select("*").eq("mail_order_id", id).order("position"),
+    supabase.from("payment_instruments").select("*").eq("mail_order_id", id).order("position"),
     supabase.from("profiles").select("id, full_name, email").order("full_name"),
   ]);
   if (!order) notFound();
@@ -59,6 +62,7 @@ export default async function OrderPage({
       <OrderClient
         order={order}
         orderItems={items ?? []}
+        paymentInstruments={instruments ?? []}
         scanUrl={scanUrl}
         role={role}
         userId={user!.id}

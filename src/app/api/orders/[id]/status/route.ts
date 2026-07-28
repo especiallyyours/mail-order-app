@@ -3,11 +3,10 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasRole } from "@/lib/format";
 import { syncOrderRow } from "@/lib/googleSheets";
+import { isFullyCleared } from "@/lib/paymentInstruments";
 import type { EncashmentStatus, OrderStatus } from "@/lib/types";
 
 export const runtime = "nodejs";
-
-const CLEARED_ENCASHMENT: EncashmentStatus[] = ["deposited", "encashed"];
 
 export async function POST(
   request: Request,
@@ -29,8 +28,10 @@ export async function POST(
   };
 
   const admin = createAdminClient();
-  const { data: order } = await admin
-    .from("mail_orders").select("*").eq("id", orderId).single();
+  const [{ data: order }, { data: instruments }] = await Promise.all([
+    admin.from("mail_orders").select("*").eq("id", orderId).single(),
+    admin.from("payment_instruments").select("*").eq("mail_order_id", orderId),
+  ]);
   if (!order) return NextResponse.json({ error: "Order not found." }, { status: 404 });
 
   let updateData: Record<string, unknown> = {};
@@ -45,18 +46,41 @@ export async function POST(
     !!order.credit_card_number &&
     !!order.credit_card_cvv;
 
-  // --- Encashment status update (check_encashment_approver + admin) ---
+  // Cleared for the order-placement gate: a card-ready order counts as
+  // cleared automatically; otherwise EVERY cheque/money order on this order
+  // must be deposited/encashed. Computed once and reused by both the "order"
+  // and "shopify" branches below, so it's structurally impossible for one to
+  // enforce the gate while the other skips it (that was a real historical bug).
+  const cleared = cardPaymentReady || isFullyCleared(instruments ?? []);
+
+  // --- Encashment status update (check_encashment_approver + admin) — one
+  // or more instruments at once, each with its own status/date, since
+  // cheques/money orders on the same order can clear on different days ---
   if (body.type === "encashment") {
     if (!hasRole(roles, "check_encashment_approver")) {
       return NextResponse.json({ error: "Not authorised to update encashment status." }, { status: 403 });
     }
-    const newStatus = body.payload.encashment_status as EncashmentStatus;
-    updateData = {
-      encashment_status: newStatus,
-      date_deposited: body.payload.date_deposited ?? order.date_deposited,
-      date_encashed: body.payload.date_encashed ?? order.date_encashed,
-    };
-    auditAction = `encashment_${newStatus}`;
+    const updates = (body.payload.instruments ?? []) as Array<{
+      id: string; encashment_status: EncashmentStatus; date_deposited?: string | null;
+    }>;
+    for (const u of updates) {
+      const existing = (instruments ?? []).find(i => i.id === u.id);
+      if (!existing) continue;
+      await admin.from("payment_instruments").update({
+        encashment_status: u.encashment_status,
+        date_deposited: u.date_deposited ?? existing.date_deposited,
+      }).eq("id", u.id);
+      await admin.from("audit_log").insert({
+        mail_order_id: orderId,
+        user_id: user.id,
+        action: `encashment_${u.encashment_status}`,
+        field_changed: existing.instrument_type === "cheque" ? "cheque" : "money_order",
+        old_value: existing.encashment_status,
+        new_value: u.encashment_status,
+      });
+    }
+    await syncOrderRow(orderId).catch(err => console.error("Sheets sync failed:", err));
+    return NextResponse.json({ ok: true });
   }
 
   // --- Order status update (order_manager + admin; also the uploader
@@ -67,12 +91,12 @@ export async function POST(
       return NextResponse.json({ error: "Not authorised to update order status." }, { status: 403 });
     }
     const newOrderStatus = body.payload.order_status as OrderStatus;
-    // Gate: cannot move to 'ordered' or 'completed' unless encashment is
-    // cleared — unless the card is already payable, which counts as cleared.
+    // Gate: cannot move to 'ordered' or 'completed' unless every instrument
+    // is deposited/encashed — unless the card is already payable, which
+    // counts as cleared.
     if (
       (newOrderStatus === "ordered" || newOrderStatus === "completed") &&
-      !cardPaymentReady &&
-      !CLEARED_ENCASHMENT.includes(order.encashment_status as EncashmentStatus)
+      !cleared
     ) {
       return NextResponse.json(
         { error: "Cannot advance order status until payment is deposited or encashed." },
@@ -99,8 +123,9 @@ export async function POST(
     if (!hasRole(roles, "order_manager") && !(cardPaymentReady && hasRole(roles, "uploader"))) {
       return NextResponse.json({ error: "Not authorised to update Shopify fields." }, { status: 403 });
     }
-    // Same gate as the 'order' type: cannot mark ordered until payment is deposited or encashed.
-    if (!cardPaymentReady && !CLEARED_ENCASHMENT.includes(order.encashment_status as EncashmentStatus)) {
+    // Same gate as the 'order' type: cannot mark ordered until every
+    // instrument is deposited/encashed.
+    if (!cleared) {
       return NextResponse.json(
         { error: "Cannot record a Shopify order until payment is deposited or encashed." },
         { status: 422 }

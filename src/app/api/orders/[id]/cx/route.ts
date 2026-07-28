@@ -35,11 +35,15 @@ export async function POST(
     notes: body.notes ?? null,
   });
 
-  // If resolved, set encashment back to pending so it returns to the approver queue
+  // If resolved, reset any bounced instrument back to pending so it returns
+  // to the approver queue — only the bounced one(s), not instruments already
+  // deposited on the same order (e.g. the customer sent a second cheque
+  // alongside one that already cleared).
   if (body.status === "resolved" || body.status === "customer_confirmed_sending") {
-    await admin.from("mail_orders")
+    await admin.from("payment_instruments")
       .update({ encashment_status: "pending" })
-      .eq("id", orderId);
+      .eq("mail_order_id", orderId)
+      .eq("encashment_status", "rejected");
   }
 
   await admin.from("audit_log").insert({

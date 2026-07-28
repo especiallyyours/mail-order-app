@@ -140,6 +140,17 @@ export async function POST(request: Request) {
     const itemsText = mapped.items_requested_text ? String(mapped.items_requested_text) : null;
     delete mapped.items_requested_text;
 
+    // cheque_number/money_order_number/amount_received become a
+    // payment_instruments row instead of mail_orders columns — same rule as
+    // the scan-upload path, so an imported order's cheque/MO shows up in the
+    // approver's per-instrument deposit-status panel rather than nowhere.
+    const importedChequeNumber = mapped.cheque_number ? String(mapped.cheque_number) : null;
+    const importedMoNumber = mapped.money_order_number ? String(mapped.money_order_number) : null;
+    const importedAmount = mapped.amount_received != null ? Number(mapped.amount_received) : null;
+    delete mapped.cheque_number;
+    delete mapped.money_order_number;
+    delete mapped.amount_received;
+
     const { data: row } = await admin.from("mail_orders").insert({
       ...mapped,
       uploader_id: user.id,
@@ -152,6 +163,19 @@ export async function POST(request: Request) {
 
     if (row?.id) {
       inserted.push(row.id);
+
+      if (
+        (mapped.payment_method === "cheque" && importedChequeNumber) ||
+        (mapped.payment_method === "money_order" && importedMoNumber)
+      ) {
+        await admin.from("payment_instruments").insert({
+          mail_order_id: row.id,
+          position: 0,
+          instrument_type: mapped.payment_method,
+          instrument_number: mapped.payment_method === "cheque" ? importedChequeNumber : importedMoNumber,
+          amount: importedAmount,
+        });
+      }
 
       if (itemsText) {
         const tokens = parseItemTokens(itemsText);
