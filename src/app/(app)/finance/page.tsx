@@ -12,13 +12,13 @@ export default async function FinancePage() {
 
   const { data: queue } = await supabase
     .from("mail_orders_view")
-    .select("id, form_no, customer_name, email, payment_method, mail_order_amount, encashment_status, date_deposited, date_encashed, created_at")
+    .select("id, form_no, customer_name, email, customer_id, payment_method, mail_order_amount, encashment_status, date_deposited, date_encashed, created_at")
     .in("encashment_status", ["pending"])
     .order("created_at", { ascending: false });
 
   const { data: refunds } = await supabase
     .from("mail_orders")
-    .select("id, form_no, customer_name, email, refund_amount, refund_status, refund_confirmation, date_refund_issued, refund_reaching_on")
+    .select("id, form_no, customer_name, email, customer_id, refund_amount, refund_status, refund_confirmation, date_refund_issued, refund_reaching_on")
     .not("refund_status", "is", null)
     .order("refund_reaching_on", { ascending: true, nullsFirst: false });
 
@@ -58,7 +58,7 @@ export default async function FinancePage() {
                 {queueRows.map((r) => (
                   <tr key={r.id} className="border-b border-line last:border-0 hover:bg-paper/60 transition-colors">
                     <Td><Link href={`/orders/${r.id}`} className="font-mono hover:text-teal">{r.form_no || "—"}</Link></Td>
-                    <Td><CustomerLink name={r.customer_name} email={r.email} id={r.id} /></Td>
+                    <Td><CustomerLink name={r.customer_name} email={r.email} customerId={r.customer_id} /></Td>
                     <Td>
                       <span className="eyebrow">
                         {r.payment_method === "credit_card" ? "Card" : r.payment_method === "money_order" ? "MO" : r.payment_method === "cheque" ? "Cheque" : "—"}
@@ -95,7 +95,7 @@ export default async function FinancePage() {
                   return (
                     <tr key={r.id} className={`border-b border-line last:border-0 hover:bg-paper/60 transition-colors ${isExpiring ? "bg-postal-tint/30" : ""}`}>
                       <Td><Link href={`/orders/${r.id}`} className="font-mono hover:text-teal">{r.form_no || "—"}</Link></Td>
-                      <Td><CustomerLink name={r.customer_name} email={r.email} id={r.id} /></Td>
+                      <Td><CustomerLink name={r.customer_name} email={r.email} customerId={r.customer_id} /></Td>
                       <Td right mono>{money(r.refund_amount)}</Td>
                       <Td mono>{fmtDate(r.date_refund_issued)}</Td>
                       <Td className={isExpiring ? "text-postal font-medium" : undefined} mono>

@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasRole } from "@/lib/format";
 import { syncOrderRow } from "@/lib/googleSheets";
+import { normalizeEmail, normalizePhone } from "@/lib/customerMatch";
 
 export const runtime = "nodejs";
 
@@ -44,6 +45,63 @@ export async function POST(
     .from("mail_orders").select("*").eq("id", orderId).single();
 
   const updatePayload: Record<string, unknown> = { ...body.formData, form_saved_at: existing?.form_saved_at ?? new Date().toISOString() };
+
+  // Resolve which customer this order belongs to, so the same real person
+  // never ends up split across multiple customer records. Three paths, in
+  // order: (1) the uploader explicitly picked a match from the Name/Phone/
+  // Email search dropdown (formData.customer_id) — honor it and refresh
+  // that customer's stored fields with what was just submitted; (2) no
+  // explicit pick, but the submitted email/phone exactly matches an
+  // existing customer — link it anyway as a safety net, so a duplicate
+  // can't be created just because the alert was missed; (3) no match at
+  // all — create a new customer record. Mirrors the item-master upsert
+  // below (same file, same request), one section down.
+  const customerFields = {
+    customer_name: (updatePayload.customer_name as string | null) ?? null,
+    phone: (updatePayload.phone as string | null) ?? null,
+    email: (updatePayload.email as string | null) ?? null,
+    address: (updatePayload.address as string | null) ?? null,
+    city: (updatePayload.city as string | null) ?? null,
+    state: (updatePayload.state as string | null) ?? null,
+    zip: (updatePayload.zip as string | null) ?? null,
+  };
+  const hasCustomerInfo = !!(customerFields.customer_name || customerFields.email || customerFields.phone);
+  const submittedEmail = normalizeEmail(customerFields.email);
+  const submittedPhone = normalizePhone(customerFields.phone);
+
+  let resolvedCustomerId = (updatePayload.customer_id as string | null | undefined) ?? null;
+
+  if (resolvedCustomerId) {
+    const { data: picked } = await admin
+      .from("customers").select("id").eq("id", resolvedCustomerId).maybeSingle();
+    if (picked) {
+      await admin.from("customers").update(customerFields).eq("id", resolvedCustomerId);
+    } else {
+      resolvedCustomerId = null; // stale id (e.g. the customer was deleted) — resolve fresh below
+    }
+  }
+
+  if (!resolvedCustomerId && hasCustomerInfo && (submittedEmail || submittedPhone)) {
+    // Small dataset (internal tool) — fetching every customer and comparing
+    // normalized values in JS is simpler and more reliable than an indexed
+    // DB-side match, since stored phone numbers aren't normalized to digits.
+    const { data: allCustomers } = await admin.from("customers").select("id, email, phone");
+    const matches = (allCustomers ?? []).filter((c) =>
+      (submittedEmail && normalizeEmail(c.email) === submittedEmail) ||
+      (submittedPhone && normalizePhone(c.phone) === submittedPhone)
+    );
+    if (matches.length === 1) {
+      resolvedCustomerId = matches[0].id;
+      await admin.from("customers").update(customerFields).eq("id", resolvedCustomerId);
+    }
+  }
+
+  if (!resolvedCustomerId && hasCustomerInfo) {
+    const { data: created } = await admin.from("customers").insert(customerFields).select("id").single();
+    resolvedCustomerId = created?.id ?? null;
+  }
+
+  updatePayload.customer_id = resolvedCustomerId;
 
   // A credit card order with the full number + CVV on file has no
   // cheque/money order to deposit, so treat it as settled automatically

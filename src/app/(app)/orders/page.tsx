@@ -26,7 +26,7 @@ export default async function OrdersPage({
   // below and are stripped back out before rows reach the client component.
   let query = supabase
     .from("mail_orders_view")
-    .select("id, form_no, date_received, customer_name, email, phone, address, city, state, zip, payment_method, amount_received, mail_order_amount, credit_card_number, credit_card_cvv, money_order_number, cheque_number, encashment_status, order_status, extraction_status, assignee_id, refund_reaching_on, created_at, form_saved_at", { count: "exact" });
+    .select("id, form_no, date_received, customer_name, email, customer_id, phone, address, city, state, zip, payment_method, amount_received, mail_order_amount, credit_card_number, credit_card_cvv, money_order_number, cheque_number, encashment_status, order_status, extraction_status, assignee_id, refund_reaching_on, created_at, form_saved_at", { count: "exact" });
 
   // Default (no explicit sort) is form_no descending — the same order the
   // "Form No" column header toggle produces.
@@ -74,6 +74,7 @@ export default async function OrdersPage({
     date_received: o.date_received,
     customer_name: o.customer_name,
     email: o.email,
+    customer_id: o.customer_id,
     payment_method: o.payment_method,
     mail_order_amount: o.mail_order_amount,
     encashment_status: o.encashment_status,

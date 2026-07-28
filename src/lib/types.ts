@@ -89,6 +89,7 @@ export interface MailOrderRow {
   city: string | null;
   state: string | null;
   zip: string | null;
+  customer_id: string | null;
   payment_method: PaymentMethod | null;
   credit_card_number: string | null;
   credit_card_expiry: string | null;

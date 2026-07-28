@@ -39,7 +39,7 @@ export async function DefaultDashboard({
     // "recent", not totals).
     supabase
       .from("mail_orders_view")
-      .select("id, form_no, date_received, customer_name, email, payment_method, mail_order_amount, encashment_status, order_status, refund_reaching_on, created_at")
+      .select("id, form_no, date_received, customer_name, email, customer_id, payment_method, mail_order_amount, encashment_status, order_status, refund_reaching_on, created_at")
       .order("created_at", { ascending: false })
       .limit(200),
     // Stat-row numbers are true totals, not scoped to the 200-row window above.

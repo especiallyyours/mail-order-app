@@ -21,6 +21,7 @@ export async function POST(request: Request) {
 
   const form = await request.formData();
   const file = form.get("file");
+  const customerId = form.get("customerId");
 
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "No file provided." }, { status: 400 });
@@ -33,6 +34,7 @@ export async function POST(request: Request) {
   try {
     const { orderId } = await saveScanAsOrder({
       bytes, mimeType, originalFilename, uploaderId: user.id,
+      customerId: typeof customerId === "string" && customerId ? customerId : undefined,
     });
 
     // AI reading, the Sheets mirror, and the Drive backup all happen after

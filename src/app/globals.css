@@ -138,6 +138,37 @@ body {
   animation: spin-smooth 0.8s cubic-bezier(0.5, 0.1, 0.5, 0.9) infinite;
 }
 
+/* rail-table: on narrow viewports, tables lose their header row and each row
+   becomes a stacked block with a small label above each cell's value */
+@media (max-width: 700px) {
+  .rail-table thead {
+    display: none;
+  }
+  .rail-table,
+  .rail-table tbody,
+  .rail-table tr,
+  .rail-table td {
+    display: block;
+    width: 100%;
+  }
+  .rail-table tr {
+    padding: 0.75rem 1rem;
+  }
+  .rail-table td {
+    padding: 0.2rem 0 !important;
+    text-align: left !important;
+  }
+  .rail-table td::before {
+    content: attr(data-label);
+    display: block;
+    font-family: var(--font-mono), monospace;
+    font-size: 0.625rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ScanViewer } from "./ScanViewer";
 import { RemarksThread } from "@/components/RemarksThread";
 import { ItemSearchInput } from "@/components/ItemSearchInput";
+import { CustomerSearchInput, type CustomerMatch } from "@/components/CustomerSearchInput";
 import { HelpTip } from "@/components/HelpTip";
 import { Spinner } from "@/components/Spinner";
 import { EncashmentBadge, OrderBadge, RefundBadge, ExtractionBadge } from "@/components/StatusBadge";
@@ -229,6 +230,36 @@ export function OrderClient({
     setOrder(o => ({ ...o, [k]: v }));
   }
 
+  // Picking a match from the Name/Phone/Email search dropdowns attaches
+  // this order to that existing customer (instead of creating a duplicate)
+  // and fills in what's already known about them. Editing any of the three
+  // fields afterward clears the match — a changed name/phone/email no
+  // longer reliably refers to the same person, so this order should go
+  // back to being resolved fresh at save time rather than staying pinned
+  // to a now-stale customer_id.
+  const [matchedCustomer, setMatchedCustomer] = useState<CustomerMatch | null>(null);
+
+  function onCustomerSelect(customer: CustomerMatch) {
+    setOrder(o => ({
+      ...o,
+      customer_id: customer.id,
+      customer_name: customer.customer_name,
+      phone: customer.phone,
+      email: customer.email,
+      address: customer.address,
+      city: customer.city,
+      state: customer.state,
+      zip: customer.zip,
+    }));
+    setMatchedCustomer(customer);
+  }
+
+  function setCustomerField<K extends "customer_name" | "phone" | "email">(k: K, v: string) {
+    setF(k, (v || null) as MailOrderRow[K]);
+    if (order.customer_id) setF("customer_id", null);
+    setMatchedCustomer(null);
+  }
+
   // ── mismatch logic ──────────────────────────────────────────────────────
   const paymentAmount =
     order.payment_method === "cheque" || order.payment_method === "money_order"
@@ -296,6 +327,7 @@ export function OrderClient({
       city: order.city,
       state: order.state,
       zip: order.zip,
+      customer_id: order.customer_id,
       payment_method: order.payment_method,
       credit_card_number: order.credit_card_number,
       credit_card_expiry: order.credit_card_expiry,
@@ -497,19 +529,59 @@ export function OrderClient({
 
         <Section
           title="Customer"
-          action={(order.customer_name || order.email) && (
-            <Link
-              href={`/customers/${encodeURIComponent((order.email || order.customer_name || order.id).toLowerCase())}`}
-              className="text-xs text-teal hover:underline"
-            >
+          action={order.customer_id && (
+            <Link href={`/customers/${order.customer_id}`} className="text-xs text-teal hover:underline">
               View full history →
             </Link>
           )}
         >
+          {matchedCustomer && (
+            <div className="mb-2.5 flex items-center justify-between gap-3 rounded-md border border-teal/30 bg-teal-tint px-3 py-2">
+              <p className="text-xs text-ink">
+                Matched existing customer — {matchedCustomer.order_count} previous order{matchedCustomer.order_count === 1 ? "" : "s"}.
+                This order will be added to their profile.
+              </p>
+              <button
+                type="button"
+                onClick={() => { setF("customer_id", null); setMatchedCustomer(null); }}
+                className="shrink-0 text-xs font-medium text-ink-soft hover:text-ink transition-colors"
+              >
+                Not the same person?
+              </button>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2.5">
-            <Field label="Name" value={order.customer_name ?? ""} onChange={v => setF("customer_name", v || null)} span2 disabled={!isUploader || !editing} />
-            <Field label="Phone" value={order.phone ?? ""} onChange={v => setF("phone", v || null)} mono disabled={!isUploader || !editing} />
-            <Field label="Email" value={order.email ?? ""} onChange={v => setF("email", v || null)} span2 disabled={!isUploader || !editing} />
+            <label className="block col-span-2">
+              <span className="eyebrow mb-1 flex items-center gap-1.5">Name</span>
+              <CustomerSearchInput
+                value={order.customer_name ?? ""}
+                onChange={v => setCustomerField("customer_name", v)}
+                onSelect={onCustomerSelect}
+                placeholder="Search or type a name…"
+                disabled={!isUploader || !editing}
+              />
+            </label>
+            <label className="block">
+              <span className="eyebrow mb-1 flex items-center gap-1.5">Phone</span>
+              <CustomerSearchInput
+                value={order.phone ?? ""}
+                onChange={v => setCustomerField("phone", v)}
+                onSelect={onCustomerSelect}
+                placeholder="Search or type a phone…"
+                disabled={!isUploader || !editing}
+                mono
+              />
+            </label>
+            <label className="block col-span-2">
+              <span className="eyebrow mb-1 flex items-center gap-1.5">Email</span>
+              <CustomerSearchInput
+                value={order.email ?? ""}
+                onChange={v => setCustomerField("email", v)}
+                onSelect={onCustomerSelect}
+                placeholder="Search or type an email…"
+                disabled={!isUploader || !editing}
+              />
+            </label>
             <Field label="Address" value={order.address ?? ""} onChange={v => setF("address", v || null)} span2 disabled={!isUploader || !editing} />
             <Field label="City" value={order.city ?? ""} onChange={v => setF("city", v || null)} disabled={!isUploader || !editing} />
             <Field label="State" value={order.state ?? ""} onChange={v => setF("state", v || null)} disabled={!isUploader || !editing} />
