@@ -11,7 +11,7 @@ import { HelpTip } from "@/components/HelpTip";
 import { Spinner } from "@/components/Spinner";
 import { EncashmentBadge, OrderBadge, RefundBadge, ExtractionBadge } from "@/components/StatusBadge";
 import { OrderProgressBadge } from "@/components/OrderProgress";
-import { money, daysUntil, hasRole, nextStepLabel } from "@/lib/format";
+import { money, daysUntil, hasRole, nextStepLabel, fmtDateTime } from "@/lib/format";
 import { isFullyCleared, sumInstrumentAmounts } from "@/lib/paymentInstruments";
 import type { OrderProgress } from "@/lib/orderProgress";
 import type {
@@ -488,11 +488,16 @@ export function OrderClient({
               </div>
             )}
           </div>
-          {nextStepLabel(order) && (
-            <p className="text-xs text-ink-soft mt-2.5 pt-2.5 border-t border-line">
-              <span className="font-medium">Next:</span> {nextStepLabel(order)}
+          <div className="mt-2.5 pt-2.5 border-t border-line space-y-1.5">
+            {nextStepLabel(order) && (
+              <p className="text-xs text-ink-soft">
+                <span className="font-medium">Next:</span> {nextStepLabel(order)}
+              </p>
+            )}
+            <p className="text-xs text-ink-faint">
+              Created {fmtDateTime(order.created_at)} · Last updated {fmtDateTime(order.updated_at)}
             </p>
-          )}
+          </div>
         </Section>
 
         {/* Assignee — whose desk this order is on; any signed-in teammate

@@ -4,17 +4,24 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fmtDate } from "@/lib/format";
 import { FileIcon } from "@/components/shell/icons";
 import { CustomerLink } from "@/components/CustomerLink";
+import { SortToggleHeader } from "@/components/SortToggleHeader";
 
 export const dynamic = "force-dynamic";
 
-export default async function DocumentsPage() {
+export default async function DocumentsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ dir?: string }>;
+}) {
+  const { dir } = await searchParams;
+
   const supabase = await createClient();
 
   const { data: orders } = await supabase
     .from("mail_orders")
     .select("id, file_path, original_filename, mime_type, customer_name, email, customer_id, form_no, uploader_id, entry_mode, created_at")
     .not("file_path", "is", null)
-    .order("created_at", { ascending: false })
+    .order("created_at", { ascending: dir === "asc" })
     .limit(300);
 
   const rows = orders ?? [];
@@ -61,7 +68,9 @@ export default async function DocumentsPage() {
                 <Th>Order</Th>
                 <Th>Customer</Th>
                 <Th>Uploaded By</Th>
-                <Th>Date</Th>
+                <th className="eyebrow px-4 py-3 font-normal text-left whitespace-nowrap">
+                  <SortToggleHeader label="Date" sortKey="date" defaultDir="desc" />
+                </th>
                 <Th right>Action</Th>
               </tr>
             </thead>
