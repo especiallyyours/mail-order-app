@@ -1,10 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getSession } from "@/lib/supabase/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { OrderClient } from "@/components/review/OrderClient";
 import { computeOrderProgress } from "@/lib/orderProgress";
-import type { UserRole } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -17,15 +16,14 @@ export default async function OrderPage({
 
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) return null;
 
-  const supabase = await createClient();
+  const { supabase, user, profile } = await getSession();
 
-  // order/items/instruments/teammates depend only on the route param, and
-  // getUser() doesn't depend on any of them — all five fire together instead
-  // of one round trip after another. The order itself comes from
-  // mail_orders_view so its encashment_status/amount_received/etc. already
-  // reflect the payment_instruments aggregate, not the frozen legacy columns.
-  const [{ data: { user } }, { data: order }, { data: items }, { data: instruments }, { data: teammates }] = await Promise.all([
-    supabase.auth.getUser(),
+  // order/items/instruments/teammates depend only on the route param — all
+  // four fire together instead of one round trip after another. The order
+  // itself comes from mail_orders_view so its encashment_status/
+  // amount_received/etc. already reflect the payment_instruments aggregate,
+  // not the frozen legacy columns.
+  const [{ data: order }, { data: items }, { data: instruments }, { data: teammates }] = await Promise.all([
     supabase.from("mail_orders_view").select("*").eq("id", id).single(),
     supabase.from("order_items").select("*").eq("mail_order_id", id).order("position"),
     supabase.from("payment_instruments").select("*").eq("mail_order_id", id).order("position"),
@@ -33,8 +31,7 @@ export default async function OrderPage({
   ]);
   if (!order) notFound();
 
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
-  const role = (profile?.role ?? ["uploader"]) as UserRole[];
+  const role = profile?.role ?? ["uploader"];
 
   // Computed from the just-fetched (saved) order/items, not any in-flight
   // edit — so it only moves once the form is actually saved, same as the

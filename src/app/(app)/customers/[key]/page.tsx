@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getSession } from "@/lib/supabase/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { EncashmentBadge, OrderBadge, RefundBadge } from "@/components/StatusBadge";
 import { money, fmtDate, hasRole } from "@/lib/format";
@@ -19,10 +19,7 @@ export default async function CustomerDetailPage({
   // given order.
   const { key: customerId } = await params;
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  const { data: profile } = await supabase
-    .from("profiles").select("role").eq("id", user!.id).single();
+  const { supabase, profile } = await getSession();
   const canUpload = hasRole(profile?.role, "uploader");
 
   const { data: customer } = await supabase

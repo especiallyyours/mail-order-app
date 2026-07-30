@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { EncashmentBadge, OrderBadge, ExtractionBadge } from "@/components/StatusBadge";
 import { OrderProgressBadge } from "@/components/OrderProgress";
@@ -41,6 +41,7 @@ export function OrdersTable({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const [sortPending, startSortTransition] = useTransition();
   // Local copy so a delete removes the row instantly instead of waiting on
   // router.refresh() to re-run the whole page's server queries. Re-synced
   // whenever the server sends new rows (pagination, filters, that refresh).
@@ -80,7 +81,9 @@ export function OrdersTable({
     usp.set("sort", "form_no");
     usp.set("dir", nextDir);
     usp.delete("page");
-    router.push(`${pathname}?${usp.toString()}`);
+    startSortTransition(() => {
+      router.push(`${pathname}?${usp.toString()}`);
+    });
   }
 
   function toggleAll() {
@@ -169,7 +172,7 @@ export function OrdersTable({
       )}
       {error && <p className="text-sm text-postal mb-3">{error}</p>}
 
-      <div className="rounded-xl border border-line bg-surface overflow-hidden shadow-card">
+      <div className={`rounded-xl border border-line bg-surface overflow-hidden shadow-card transition-opacity ${sortPending ? "opacity-60" : ""}`}>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
