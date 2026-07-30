@@ -2,11 +2,38 @@ import Link from "next/link";
 import type { createClient } from "@/lib/supabase/server";
 import { RecentImportBanner } from "@/components/dashboard/RecentImportBanner";
 import { RecentOrdersTable } from "@/components/dashboard/RecentOrdersTable";
-import { fmtDate, timeAgo, daysUntil } from "@/lib/format";
+import { StatCard } from "@/components/dashboard/StatCard";
+import { fmtDate, timeAgo, daysUntil, money } from "@/lib/format";
 import {
-  ClipboardIcon, ClockIcon, FinanceIcon, CheckCircleIcon, ArrowUpRightIcon,
+  ClipboardIcon, ClockIcon, FinanceIcon, CheckCircleIcon,
   BoxIcon, UsersIcon, FileIcon, HeadsetIcon,
 } from "@/components/shell/icons";
+
+// One mutually-exclusive stage per order, checked in this priority order so
+// every order lands in exactly one bucket and the counts always sum to the
+// total order count (unlike showing "cheque pending" / "order pending" as
+// two independent, overlapping numbers).
+type StageKey = "bounced" | "awaiting_deposit" | "awaiting_placement" | "placed" | "completed" | "cancelled" | "other";
+
+const STAGE_META: Record<StageKey, { label: string; color: string; href: string }> = {
+  bounced:            { label: "Cheque Bounced",           color: "var(--postal)",   href: "/orders?encashment=rejected" },
+  awaiting_deposit:   { label: "Awaiting Deposit",         color: "var(--marigold)", href: "/orders?encashment=pending" },
+  awaiting_placement: { label: "Paid, Awaiting Placement",  color: "#0891b2",         href: "/orders?status=pending" },
+  placed:             { label: "Order Placed",             color: "#1d4ed8",         href: "/orders?status=ordered" },
+  completed:          { label: "Completed",                color: "var(--verified)", href: "/orders?status=completed" },
+  cancelled:          { label: "Cancelled",                color: "var(--ink-faint)", href: "/orders?status=cancelled" },
+  other:              { label: "Other",                    color: "var(--line-strong)", href: "/orders" },
+};
+
+function classifyStage(r: { order_status: string; encashment_status: string }): StageKey {
+  if (r.encashment_status === "rejected") return "bounced";
+  if (r.encashment_status === "pending") return "awaiting_deposit";
+  if (r.order_status === "pending") return "awaiting_placement";
+  if (r.order_status === "ordered") return "placed";
+  if (r.order_status === "completed") return "completed";
+  if (r.order_status === "cancelled") return "cancelled";
+  return "other";
+}
 
 export async function DefaultDashboard({
   supabase, displayName, canUpload,
@@ -19,38 +46,22 @@ export async function DefaultDashboard({
   startOfMonth.setDate(1);
   startOfMonth.setHours(0, 0, 0, 0);
 
-  // All of these are independent reads — fire them together instead of one
-  // round trip after another, which was the biggest single contributor to
-  // how slow this page felt to load.
+  // Single full fetch of every order (no row cap) — every stat below is
+  // derived from this same complete set, so pipeline/refund/amount totals
+  // can never drift out of sync with each other or with the top stat cards
+  // the way the old "most recent 200" window could once order volume grew.
   const [
     { data: orders },
-    [
-      { count: totalOrders },
-      { count: newThisMonthCount },
-      { count: pendingCount },
-      { count: needsEncCount },
-      { count: completedCount },
-      { count: customerCount },
-    ],
+    { count: customerCount },
+    { data: teammates },
     { data: auditRows },
   ] = await Promise.all([
-    // Recent-data window — deliberately capped, feeds the activity chart,
-    // recent orders list, needs-attention, and recent-activity feed (all
-    // "recent", not totals).
     supabase
       .from("mail_orders_view")
-      .select("id, form_no, date_received, customer_name, email, customer_id, payment_method, mail_order_amount, encashment_status, order_status, refund_reaching_on, created_at")
-      .order("created_at", { ascending: false })
-      .limit(200),
-    // Stat-row numbers are true totals, not scoped to the 200-row window above.
-    Promise.all([
-      supabase.from("mail_orders_view").select("*", { count: "exact", head: true }),
-      supabase.from("mail_orders_view").select("*", { count: "exact", head: true }).gte("created_at", startOfMonth.toISOString()),
-      supabase.from("mail_orders_view").select("*", { count: "exact", head: true }).eq("order_status", "pending"),
-      supabase.from("mail_orders_view").select("*", { count: "exact", head: true }).eq("encashment_status", "pending"),
-      supabase.from("mail_orders_view").select("*", { count: "exact", head: true }).eq("order_status", "completed"),
-      supabase.from("customer_directory").select("*", { count: "exact", head: true }),
-    ]),
+      .select("id, form_no, date_received, customer_name, email, customer_id, payment_method, mail_order_amount, refund_amount, refund_status, encashment_status, order_status, assignee_id, refund_reaching_on, created_at")
+      .order("created_at", { ascending: false }),
+    supabase.from("customer_directory").select("*", { count: "exact", head: true }),
+    supabase.from("profiles").select("id, full_name, email").order("full_name"),
     supabase
       .from("audit_log")
       .select("id, mail_order_id, user_id, action, created_at")
@@ -59,12 +70,61 @@ export async function DefaultDashboard({
   ]);
 
   const rows = orders ?? [];
+  const total = rows.length;
+  const newThisMonth = rows.filter(r => new Date(r.created_at) >= startOfMonth).length;
 
-  const total = totalOrders ?? 0;
-  const newThisMonth = newThisMonthCount ?? 0;
-  const pending = pendingCount ?? 0;
-  const needsEnc = needsEncCount ?? 0;
-  const completed = completedCount ?? 0;
+  // --- Pipeline (mutually exclusive, sums to `total`) ---
+  const stageCounts = new Map<StageKey, number>();
+  for (const r of rows) {
+    const stage = classifyStage(r);
+    stageCounts.set(stage, (stageCounts.get(stage) ?? 0) + 1);
+  }
+  const pipeline = (Object.keys(STAGE_META) as StageKey[])
+    .map(key => ({ key, count: stageCounts.get(key) ?? 0, ...STAGE_META[key] }))
+    .filter(s => s.count > 0);
+
+  const placedCount = (stageCounts.get("placed") ?? 0) + (stageCounts.get("completed") ?? 0);
+  const completedCount = stageCounts.get("completed") ?? 0;
+
+  // --- Amounts ---
+  const totalAmount = rows.reduce((s, r) => s + (r.mail_order_amount ?? 0), 0);
+  const missingAmountCount = rows.filter(r => r.mail_order_amount == null).length;
+  const amountPlaced = rows
+    .filter(r => r.order_status === "ordered" || r.order_status === "completed")
+    .reduce((s, r) => s + (r.mail_order_amount ?? 0), 0);
+  const pctPlaced = totalAmount > 0 ? Math.round((amountPlaced / totalAmount) * 100) : 0;
+
+  // --- Refunds — issued counts as refunded (claimed implies it was already
+  // issued); pending is still owed; expired/returned_to_company resolved but
+  // never reached the customer, so kept as a separate bucket. The three
+  // buckets always sum to refundTotal. ---
+  const refundCases = rows.filter(r => r.refund_status !== null);
+  const refundTotal = refundCases.reduce((s, r) => s + (r.refund_amount ?? 0), 0);
+  const refundIssued = refundCases
+    .filter(r => r.refund_status === "issued" || r.refund_status === "claimed")
+    .reduce((s, r) => s + (r.refund_amount ?? 0), 0);
+  const refundPending = refundCases
+    .filter(r => r.refund_status === "pending")
+    .reduce((s, r) => s + (r.refund_amount ?? 0), 0);
+  const refundNotDelivered = refundCases
+    .filter(r => r.refund_status === "expired" || r.refund_status === "returned_to_company")
+    .reduce((s, r) => s + (r.refund_amount ?? 0), 0);
+
+  // --- Assignees ---
+  const teammateMap = new Map<string, string>();
+  for (const t of teammates ?? []) teammateMap.set(t.id, t.full_name || t.email || "Someone");
+  const assigneeCounts = new Map<string | null, number>();
+  for (const r of rows) {
+    const key = r.assignee_id;
+    assigneeCounts.set(key, (assigneeCounts.get(key) ?? 0) + 1);
+  }
+  const unassignedCount = assigneeCounts.get(null) ?? 0;
+  const assigneeRows = [...assigneeCounts.entries()]
+    .filter(([id]) => id !== null)
+    .map(([id, count]) => ({ id: id as string, name: teammateMap.get(id as string) ?? "Unknown", count }))
+    .sort((a, b) => b.count - a.count);
+  const maxAssigneeCount = Math.max(1, unassignedCount, ...assigneeRows.map(a => a.count));
+
   const refundExp = rows
     .filter(r => {
       const d = daysUntil(r.refund_reaching_on);
@@ -103,24 +163,6 @@ export async function DefaultDashboard({
   });
   const dayCounts = days.map(d => rows.filter(r => new Date(r.created_at).toDateString() === d.toDateString()).length);
   const maxDayCount = Math.max(1, ...dayCounts);
-
-  // Order status breakdown donut
-  const statusBuckets = [
-    { key: "pending", label: "Pending", color: "var(--marigold)", count: rows.filter(r => r.order_status === "pending").length },
-    { key: "ordered", label: "Order Placed", color: "#1d4ed8", count: rows.filter(r => r.order_status === "ordered").length },
-    { key: "completed", label: "Completed", color: "var(--verified)", count: rows.filter(r => r.order_status === "completed").length },
-    { key: "other", label: "Other", color: "var(--ink-faint)", count: rows.filter(r => !["pending", "ordered", "completed"].includes(r.order_status)).length },
-  ].filter(s => s.count > 0);
-  const statusTotal = rows.length || 1;
-  let cumulative = 0;
-  const donutStops = statusBuckets.map(s => {
-    const start = (cumulative / statusTotal) * 360;
-    cumulative += s.count;
-    const end = (cumulative / statusTotal) * 360;
-    return `${s.color} ${start}deg ${end}deg`;
-  });
-  const donutGradient = donutStops.length > 0 ? `conic-gradient(${donutStops.join(", ")})` : "var(--line)";
-  const dominant = statusBuckets.slice().sort((a, b) => b.count - a.count)[0];
 
   const activity = auditRows ?? [];
   const actorIds = [...new Set(activity.map(a => a.user_id).filter(Boolean))] as string[];
@@ -167,15 +209,59 @@ export async function DefaultDashboard({
 
       <RecentImportBanner supabase={supabase} />
 
-      {/* Stats */}
+      {/* Top-line stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <StatCard
           label="Total Orders" value={total} href="/orders" icon={ClipboardIcon}
           trend={`+${newThisMonth} this month`} filled
         />
-        <StatCard label="Pending" value={pending} href="/orders" icon={ClockIcon} accent="warn" />
-        <StatCard label="Awaiting Deposit" value={needsEnc} href="/finance" icon={FinanceIcon} accent="warn" />
-        <StatCard label="Completed" value={completed} href="/orders" icon={CheckCircleIcon} accent="ok" />
+        <StatCard
+          label="Total Amount" value={money(totalAmount)} href="/orders" icon={FinanceIcon}
+          trend={missingAmountCount > 0 ? `${missingAmountCount} order${missingAmountCount === 1 ? "" : "s"} missing amount` : "Every order has an amount"}
+        />
+        <StatCard
+          label="Amount Placed" value={money(amountPlaced)} href="/orders?status=ordered" icon={CheckCircleIcon}
+          trend={`${pctPlaced}% of total amount`} accent="ok"
+        />
+        <StatCard
+          label="Refund Outstanding" value={money(refundPending)} href="/finance" icon={ClockIcon}
+          trend={refundTotal > 0 ? `${money(refundTotal)} total refund value` : "No refunds on record"} accent="warn"
+        />
+      </div>
+
+      {/* Order Pipeline — every order in exactly one stage, sums to total */}
+      <div className="rounded-xl border border-line bg-surface p-5 shadow-card mb-6">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="font-[family-name:var(--font-display)] font-semibold">Order Pipeline</h2>
+          <span className="eyebrow">{total} total</span>
+        </div>
+        {total === 0 ? (
+          <p className="text-sm text-ink-faint">No orders yet.</p>
+        ) : (
+          <>
+            <div className="flex h-3 rounded-full overflow-hidden border border-line">
+              {pipeline.map(s => (
+                <div
+                  key={s.key}
+                  style={{ background: s.color, width: `${(s.count / total) * 100}%` }}
+                  title={`${s.label}: ${s.count}`}
+                />
+              ))}
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mt-4">
+              {pipeline.map(s => (
+                <Link key={s.key} href={s.href} className="group">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ background: s.color }} />
+                    <span className="text-xs text-ink-soft truncate group-hover:text-teal transition-colors">{s.label}</span>
+                  </div>
+                  <div className="font-mono text-lg font-semibold mt-0.5">{s.count}</div>
+                  <div className="eyebrow">{Math.round((s.count / total) * 100)}%</div>
+                </Link>
+              ))}
+            </div>
+          </>
+        )}
       </div>
 
       {/* Row 2 */}
@@ -254,9 +340,65 @@ export async function DefaultDashboard({
         </div>
       </div>
 
-      {/* Row 3 */}
+      {/* Row 3 — Refunds + Assigned Orders */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+        {/* Refunds */}
+        <div className="rounded-xl border border-line bg-surface p-5 shadow-card">
+          <h2 className="font-[family-name:var(--font-display)] font-semibold mb-4">Refunds</h2>
+          {refundCases.length === 0 ? (
+            <p className="text-sm text-ink-faint">No refunds on record.</p>
+          ) : (
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <div className="font-mono text-lg font-semibold">{money(refundTotal)}</div>
+                <div className="eyebrow mt-0.5">Total Refund Value</div>
+              </div>
+              <div>
+                <div className="font-mono text-lg font-semibold text-verified">{money(refundIssued)}</div>
+                <div className="eyebrow mt-0.5">Refunded So Far</div>
+              </div>
+              <div>
+                <div className="font-mono text-lg font-semibold text-marigold">{money(refundPending)}</div>
+                <div className="eyebrow mt-0.5">Left to Refund</div>
+              </div>
+              <div>
+                <div className="font-mono text-lg font-semibold text-ink-faint">{money(refundNotDelivered)}</div>
+                <div className="eyebrow mt-0.5">Not Delivered</div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Assigned Orders */}
+        <div className="rounded-xl border border-line bg-surface p-5 shadow-card">
+          <h2 className="font-[family-name:var(--font-display)] font-semibold mb-4">Assigned Orders</h2>
+          <div className="space-y-2.5">
+            {assigneeRows.map(a => (
+              <Link key={a.id} href={`/orders?assignee=${a.id}`} className="block group">
+                <div className="flex items-center justify-between text-sm mb-1">
+                  <span className="truncate group-hover:text-teal transition-colors">{a.name}</span>
+                  <span className="font-mono">{a.count}</span>
+                </div>
+                <div className="h-1.5 rounded-full bg-teal-tint overflow-hidden">
+                  <div className="h-full bg-teal" style={{ width: `${(a.count / maxAssigneeCount) * 100}%` }} />
+                </div>
+              </Link>
+            ))}
+            <div className="pt-1">
+              <div className="flex items-center justify-between text-sm mb-1">
+                <span className="text-ink-faint">Unassigned</span>
+                <span className="font-mono text-ink-faint">{unassignedCount}</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-line overflow-hidden">
+                <div className="h-full bg-ink-faint" style={{ width: `${(unassignedCount / maxAssigneeCount) * 100}%` }} />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Row 4 — Recent activity + Quick links */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
-        {/* Recent activity */}
         <div className="lg:col-span-2 rounded-xl border border-line bg-surface p-5 shadow-card">
           <h2 className="font-[family-name:var(--font-display)] font-semibold mb-4">Recent Activity</h2>
           {activity.length === 0 ? (
@@ -295,41 +437,21 @@ export async function DefaultDashboard({
           )}
         </div>
 
-        {/* Order status donut + quick links */}
         <div className="rounded-xl border border-line bg-surface p-5 shadow-card">
-          <h2 className="font-[family-name:var(--font-display)] font-semibold mb-4">Order Status</h2>
-          {rows.length === 0 ? (
-            <p className="text-sm text-ink-faint">No orders yet.</p>
-          ) : (
-            <>
-              <div className="flex items-center gap-4">
-                <div
-                  className="w-24 h-24 rounded-full shrink-0 grid place-items-center"
-                  style={{ background: donutGradient }}
-                >
-                  <div className="w-14 h-14 rounded-full bg-surface grid place-items-center">
-                    <span className="font-mono text-sm font-semibold">{Math.round(((dominant?.count ?? 0) / statusTotal) * 100)}%</span>
-                  </div>
-                </div>
-                <div className="space-y-1.5 min-w-0">
-                  {statusBuckets.map((s) => (
-                    <div key={s.key} className="flex items-center gap-1.5 text-xs">
-                      <span className="w-2 h-2 rounded-full shrink-0" style={{ background: s.color }} />
-                      <span className="text-ink-soft truncate">{s.label}</span>
-                      <span className="font-mono ml-auto pl-2">{Math.round((s.count / statusTotal) * 100)}%</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="border-t border-line mt-4 pt-4 flex flex-wrap gap-1.5">
-                <QuickChip href="/items" label="Items" icon={BoxIcon} />
-                <QuickChip href="/customers" label={`Customers (${customerCount ?? 0})`} icon={UsersIcon} />
-                <QuickChip href="/documents" label="Documents" icon={FileIcon} />
-                <QuickChip href="/cx" label="CX Queue" icon={HeadsetIcon} />
-              </div>
-            </>
-          )}
+          <h2 className="font-[family-name:var(--font-display)] font-semibold mb-4">Quick Links</h2>
+          <div className="flex flex-wrap gap-1.5">
+            <QuickChip href="/items" label="Items" icon={BoxIcon} />
+            <QuickChip href="/customers" label={`Customers (${customerCount ?? 0})`} icon={UsersIcon} />
+            <QuickChip href="/documents" label="Documents" icon={FileIcon} />
+            <QuickChip href="/cx" label="CX Queue" icon={HeadsetIcon} />
+            <QuickChip href="/finance" label="Finance" icon={FinanceIcon} />
+          </div>
+          <div className="border-t border-line mt-4 pt-4 space-y-1.5">
+            <p className="eyebrow">Order Placed</p>
+            <p className="font-mono text-lg font-semibold">{placedCount} <span className="text-ink-faint text-sm font-normal">of {total}</span></p>
+            <p className="eyebrow mt-2">Completed</p>
+            <p className="font-mono text-lg font-semibold">{completedCount} <span className="text-ink-faint text-sm font-normal">of {total}</span></p>
+          </div>
         </div>
       </div>
 
@@ -358,33 +480,6 @@ function QuickChip({ href, label, icon: Icon }: { href: string; label: string; i
     >
       <Icon className="w-3.5 h-3.5 text-ink-faint" />
       {label}
-    </Link>
-  );
-}
-
-function StatCard({
-  label, value, accent, href, icon: Icon, trend, filled,
-}: {
-  label: string; value: number; accent?: "warn" | "ok"; href: string;
-  icon: (p: { className?: string }) => React.ReactElement; trend?: string; filled?: boolean;
-}) {
-  const valueColor = filled ? "text-white" : accent === "warn" ? "text-marigold" : accent === "ok" ? "text-verified" : "text-ink";
-  return (
-    <Link
-      href={href}
-      className={`rounded-xl border p-4 shadow-card hover:border-line-strong transition-colors block ${
-        filled ? "bg-teal border-teal text-white" : "bg-surface border-line"
-      }`}
-    >
-      <div className="flex items-start justify-between mb-3">
-        <span className={`w-9 h-9 rounded-lg grid place-items-center ${filled ? "bg-white/15" : "bg-teal-tint"}`}>
-          <Icon className={`w-[18px] h-[18px] ${filled ? "text-white" : "text-ink"}`} />
-        </span>
-        <ArrowUpRightIcon className={`w-4 h-4 ${filled ? "text-white/70" : "text-ink-faint"}`} />
-      </div>
-      <div className={`font-mono text-2xl font-semibold ${valueColor}`}>{value}</div>
-      <div className={`eyebrow mt-1 ${filled ? "text-white/70" : ""}`}>{label}</div>
-      {trend && <div className={`text-xs mt-1 ${filled ? "text-white/80" : "text-ink-faint"}`}>{trend}</div>}
     </Link>
   );
 }
