@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { getSession } from "@/lib/supabase/session";
 import { redirect } from "next/navigation";
 import { hasRole } from "@/lib/format";
 import type { UserRole } from "@/lib/types";
@@ -9,9 +9,7 @@ import { DeleteUserButton } from "./DeleteUserButton";
 export const dynamic = "force-dynamic";
 
 export default async function AdminUsersPage() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
+  const { supabase, user, profile } = await getSession();
   if (!hasRole(profile?.role, "admin")) redirect("/");
 
   const { data: users } = await supabase

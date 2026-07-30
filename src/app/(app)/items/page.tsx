@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { getSession } from "@/lib/supabase/session";
 import { AddItemForm } from "./AddItemForm";
 import { ItemsTable } from "@/components/ItemsTable";
 import { FilterBar } from "@/components/FilterBar";
@@ -15,9 +15,7 @@ export default async function ItemsPage({
   const { q, size, color, page: pageParam } = await searchParams;
   const page = Math.max(1, Number(pageParam) || 1);
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
+  const { supabase, profile } = await getSession();
   const roles = profile?.role ?? ["uploader"];
   const canEdit = hasRole(roles, "uploader");
 

@@ -1,8 +1,7 @@
-import { createClient } from "@/lib/supabase/server";
+import { getSession } from "@/lib/supabase/session";
 import { hasRole } from "@/lib/format";
 import { DefaultDashboard } from "@/components/dashboard/DefaultDashboard";
 import { ApproverDashboard } from "@/components/dashboard/ApproverDashboard";
-import type { UserRole } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -11,11 +10,8 @@ export default async function Dashboard() {
     return null;
   }
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  const { data: profile } = await supabase
-    .from("profiles").select("role, full_name").eq("id", user!.id).single();
-  const roles = (profile?.role ?? ["uploader"]) as UserRole[];
+  const { supabase, profile } = await getSession();
+  const roles = profile?.role ?? ["uploader"];
   const displayName = profile?.full_name ?? null;
   const canUpload = hasRole(roles, "uploader");
 

@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getSession } from "@/lib/supabase/session";
 import { ROLE_LABELS, daysUntil, hasRole } from "@/lib/format";
-import type { UserRole } from "@/lib/types";
 import { AppShell } from "@/components/shell/AppShell";
 import type { ActionItem } from "@/components/shell/Header";
 
@@ -10,15 +9,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     return <SetupNotice />;
   }
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const { supabase, user, profile } = await getSession();
   if (!user) redirect("/login");
 
-  const { data: profile } = await supabase
-    .from("profiles").select("full_name, role").eq("id", user.id).single();
-
   const displayName = profile?.full_name ?? user.email ?? "Staff";
-  const roles = (profile?.role ?? ["uploader"]) as UserRole[];
+  const roles = profile?.role ?? ["uploader"];
   const isAdmin = hasRole(roles, "admin");
   // roleLabel shows every role a person holds, e.g. "Order Manager, Uploader"
   const roleLabel = roles.map(r => ROLE_LABELS[r]).join(", ");
@@ -32,55 +27,44 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const showApproverQueue = hasRole(roles, "check_encashment_approver");
   const showOrderManagerQueue = hasRole(roles, "order_manager");
   const showCxQueue = hasRole(roles, "cx_agent");
+  const showRefundQueue = showApproverQueue || showCxQueue;
 
-  if (showApproverQueue) {
-    const { data } = await supabase
-      .from("mail_orders_view")
-      .select("id, form_no, customer_name")
-      .eq("encashment_status", "pending")
-      .order("created_at", { ascending: false })
-      .limit(8);
-    for (const o of data ?? []) {
-      actionItems.push({ id: o.id, form_no: o.form_no, customer_name: o.customer_name, label: "Awaiting cheque deposit", sub: "New order saved", color: "bg-marigold" });
-    }
+  // Fire whichever of these four queries this role needs all at once instead
+  // of one after another — same data, same order once built below, just not
+  // serialized on the network round trip.
+  const [approverData, orderManagerData, cxData, refundData] = await Promise.all([
+    showApproverQueue
+      ? supabase.from("mail_orders_view").select("id, form_no, customer_name")
+          .eq("encashment_status", "pending").order("created_at", { ascending: false }).limit(8)
+      : Promise.resolve({ data: null }),
+    showOrderManagerQueue
+      ? supabase.from("mail_orders_view").select("id, form_no, customer_name")
+          .in("encashment_status", ["deposited", "encashed"]).eq("order_status", "pending")
+          .order("created_at", { ascending: false }).limit(8)
+      : Promise.resolve({ data: null }),
+    showCxQueue
+      ? supabase.from("mail_orders_view").select("id, form_no, customer_name")
+          .eq("encashment_status", "rejected").order("created_at", { ascending: false }).limit(8)
+      : Promise.resolve({ data: null }),
+    showRefundQueue
+      ? supabase.from("mail_orders_view").select("id, form_no, customer_name, refund_reaching_on")
+          .not("refund_reaching_on", "is", null).order("refund_reaching_on")
+      : Promise.resolve({ data: null }),
+  ]);
+
+  for (const o of approverData.data ?? []) {
+    actionItems.push({ id: o.id, form_no: o.form_no, customer_name: o.customer_name, label: "Awaiting cheque deposit", sub: "New order saved", color: "bg-marigold" });
   }
-
-  if (showOrderManagerQueue) {
-    const { data } = await supabase
-      .from("mail_orders_view")
-      .select("id, form_no, customer_name")
-      .in("encashment_status", ["deposited", "encashed"])
-      .eq("order_status", "pending")
-      .order("created_at", { ascending: false })
-      .limit(8);
-    for (const o of data ?? []) {
-      actionItems.push({ id: o.id, form_no: o.form_no, customer_name: o.customer_name, label: "Ready to place order", sub: "Deposit cleared", color: "bg-verified" });
-    }
+  for (const o of orderManagerData.data ?? []) {
+    actionItems.push({ id: o.id, form_no: o.form_no, customer_name: o.customer_name, label: "Ready to place order", sub: "Deposit cleared", color: "bg-verified" });
   }
-
-  if (showCxQueue) {
-    const { data } = await supabase
-      .from("mail_orders_view")
-      .select("id, form_no, customer_name")
-      .eq("encashment_status", "rejected")
-      .order("created_at", { ascending: false })
-      .limit(8);
-    for (const o of data ?? []) {
-      actionItems.push({ id: o.id, form_no: o.form_no, customer_name: o.customer_name, label: "Cheque bounced", sub: "Needs contact", color: "bg-postal" });
-    }
+  for (const o of cxData.data ?? []) {
+    actionItems.push({ id: o.id, form_no: o.form_no, customer_name: o.customer_name, label: "Cheque bounced", sub: "Needs contact", color: "bg-postal" });
   }
-
-  if (showApproverQueue || showCxQueue) {
-    const { data: refundRows } = await supabase
-      .from("mail_orders_view")
-      .select("id, form_no, customer_name, refund_reaching_on")
-      .not("refund_reaching_on", "is", null)
-      .order("refund_reaching_on");
-    for (const r of refundRows ?? []) {
-      const d = daysUntil(r.refund_reaching_on);
-      if (d !== null && d <= 30 && d >= 0) {
-        actionItems.push({ id: r.id, form_no: r.form_no, customer_name: r.customer_name, label: "Refund expiring", sub: `${d}d left`, color: "bg-postal" });
-      }
+  for (const r of refundData.data ?? []) {
+    const d = daysUntil(r.refund_reaching_on);
+    if (d !== null && d <= 30 && d >= 0) {
+      actionItems.push({ id: r.id, form_no: r.form_no, customer_name: r.customer_name, label: "Refund expiring", sub: `${d}d left`, color: "bg-postal" });
     }
   }
 
