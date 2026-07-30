@@ -151,12 +151,18 @@ export async function POST(request: Request) {
     delete mapped.money_order_number;
     delete mapped.amount_received;
 
+    // Same rule as the scan-upload save path: a credit card order with a
+    // card number on file has no cheque/money order to deposit, so it
+    // shouldn't land in the approver's Pending queue.
+    const isImportedCreditCard = mapped.payment_method === "credit_card" && !!mapped.credit_card_number;
+
     const { data: row } = await admin.from("mail_orders").insert({
       ...mapped,
       uploader_id: user.id,
       entry_mode: "imported",
       extraction_status: "done", // no scan to read — fields came from the spreadsheet
-      encashment_status: "pending",
+      encashment_status: isImportedCreditCard ? "deposited" : "pending",
+      date_deposited: isImportedCreditCard ? new Date().toISOString().slice(0, 10) : null,
       order_status: "pending",
       import_batch_id: batch.id,
     }).select("id").single();

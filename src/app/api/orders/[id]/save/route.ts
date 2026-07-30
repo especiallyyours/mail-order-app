@@ -103,14 +103,16 @@ export async function POST(
 
   updatePayload.customer_id = resolvedCustomerId;
 
-  // A credit card order with the full number + CVV on file has no
-  // cheque/money order to deposit, so treat it as settled automatically
-  // instead of leaving it in the approver's Pending queue. Switching back
-  // to Cheque/Money Order un-does that — there's now a real deposit for the
-  // approver to confirm.
+  // A credit card order with a card number on file has no cheque/money
+  // order to deposit, so treat it as settled automatically instead of
+  // leaving it in the approver's Pending queue. CVV isn't required here —
+  // it's not needed to record the deposit, and orders where CVV wasn't
+  // captured (illegible scan, OCR miss, etc.) shouldn't get stuck pending
+  // forever. Switching back to Cheque/Money Order un-does that — there's
+  // now a real deposit for the approver to confirm.
   const wasCreditCard = existing?.payment_method === "credit_card";
   const isCreditCard = updatePayload.payment_method === "credit_card";
-  if (isCreditCard && updatePayload.credit_card_number && updatePayload.credit_card_cvv) {
+  if (isCreditCard && updatePayload.credit_card_number) {
     updatePayload.encashment_status = "deposited";
     updatePayload.date_deposited = existing?.date_deposited ?? new Date().toISOString().slice(0, 10);
   } else if (wasCreditCard && !isCreditCard && existing?.encashment_status === "deposited") {
