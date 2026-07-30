@@ -143,18 +143,26 @@ export async function POST(
     if (itemsErr) return NextResponse.json({ error: itemsErr.message }, { status: 500 });
 
     // Upsert every item into the item master in one round-trip so it's
-    // searchable in future orders, instead of one request per item.
-    const itemMasterRows = body.orderItems
-      .filter((it) => it.item_number)
-      .map((it) => ({
-        item_number: it.item_number,
-        item_name: it.item_name ?? null,
-        size: it.size ?? null,
-        color: it.color ?? null,
-        last_price: it.unit_price ?? null,
-      }));
-    if (itemMasterRows.length > 0) {
-      await admin.from("items").upsert(itemMasterRows, { onConflict: "item_number" });
+    // searchable in future orders, instead of one request per item. Deduped
+    // by item_number first (last occurrence wins, same as the old
+    // sequential-upsert loop) — a single upsert() call with two rows sharing
+    // the same onConflict key makes Postgres error the whole statement out
+    // ("ON CONFLICT DO UPDATE command cannot affect row a second time"), and
+    // nothing in the order form stops a user from adding the same item
+    // number twice.
+    const itemMasterRows = new Map(
+      body.orderItems
+        .filter((it) => it.item_number)
+        .map((it) => [it.item_number, {
+          item_number: it.item_number,
+          item_name: it.item_name ?? null,
+          size: it.size ?? null,
+          color: it.color ?? null,
+          last_price: it.unit_price ?? null,
+        }])
+    );
+    if (itemMasterRows.size > 0) {
+      await admin.from("items").upsert([...itemMasterRows.values()], { onConflict: "item_number" });
     }
   }
 
