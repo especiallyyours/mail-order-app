@@ -28,9 +28,10 @@ export default async function OrdersPage({
     .from("mail_orders_view")
     .select("id, form_no, date_received, customer_name, email, customer_id, phone, address, city, state, zip, payment_method, amount_received, mail_order_amount, credit_card_number, credit_card_cvv, money_order_number, cheque_number, encashment_status, order_status, extraction_status, assignee_id, refund_reaching_on, created_at, form_saved_at", { count: "exact" });
 
-  // Default (no explicit sort) is form_no descending — the same order the
-  // "Form No" column header toggle produces.
-  query = query.order("form_no", { ascending: dir === "asc", nullsFirst: false });
+  // TEMPORARY: default (no explicit sort) is form_no ascending — was
+  // descending, flipped temporarily per request. Revert to
+  // `ascending: dir === "asc"` to restore the descending default.
+  query = query.order("form_no", { ascending: dir !== "desc", nullsFirst: false });
 
   if (q && q.trim()) {
     const term = q.trim();
