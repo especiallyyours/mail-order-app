@@ -52,6 +52,7 @@ export async function POST(
     bytes,
     mimeType: order.mime_type ?? "application/pdf",
     originalFilename: order.original_filename ?? "scan",
+    force: true,
   });
 
   // Return the now-current row so the client can drop it straight into the
