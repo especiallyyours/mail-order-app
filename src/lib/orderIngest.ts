@@ -124,8 +124,13 @@ export async function finalizeOrderExtraction(input: {
   bytes: Buffer;
   mimeType: string;
   originalFilename: string;
+  // Set by the explicit "Retry" button (only offered once extraction has
+  // already failed, so there's nothing AI-written to protect) — an
+  // intentional request to (re)fill fields from the scan should always take
+  // effect, even over a human save made after the failed first attempt.
+  force?: boolean;
 }): Promise<void> {
-  const { orderId, bytes, mimeType, originalFilename } = input;
+  const { orderId, bytes, mimeType, originalFilename, force = false } = input;
   const admin = createAdminClient();
 
   try {
@@ -139,7 +144,7 @@ export async function finalizeOrderExtraction(input: {
       // slightly (e.g. a misread letter). Bare uploads (the normal path)
       // have no customer_id yet, so extraction fills these fields as usual.
       const { data: existing } = await admin
-        .from("mail_orders").select("customer_id").eq("id", orderId).single();
+        .from("mail_orders").select("customer_id, form_saved_at").eq("id", orderId).single();
       const customerFields = existing?.customer_id ? {} : {
         customer_name: extracted.customer_name,
         phone: extracted.phone,
@@ -150,7 +155,16 @@ export async function finalizeOrderExtraction(input: {
         zip: extracted.zip,
       };
 
-      await admin.from("mail_orders").update({
+      // A human can save the order (via the review form) before this
+      // background extraction lands — that save is authoritative and must
+      // win. In that case only flip extraction_status so the "AI Reading"
+      // badge clears; leave every field and the item/instrument rows as the
+      // human entered them instead of overwriting or duplicating them.
+      const alreadySaved = !force && !!existing?.form_saved_at;
+
+      await admin.from("mail_orders").update(alreadySaved ? {
+        extraction_status: "done",
+      } : {
         extraction_status: "done",
         date_received: extracted.date_received,
         // form_no is not set here — it's already derived from the scan's
@@ -168,46 +182,48 @@ export async function finalizeOrderExtraction(input: {
         promo_code: extracted.promo_code,
       }).eq("id", orderId);
 
-      // Fallback only: fill form_no from the AI reading if the filename
-      // didn't produce one (e.g. a generically-named scan).
-      if (extracted.form_no) {
-        await admin.from("mail_orders").update({ form_no: extracted.form_no })
-          .eq("id", orderId).is("form_no", null);
-      }
+      if (!alreadySaved) {
+        // Fallback only: fill form_no from the AI reading if the filename
+        // didn't produce one (e.g. a generically-named scan).
+        if (extracted.form_no) {
+          await admin.from("mail_orders").update({ form_no: extracted.form_no })
+            .eq("id", orderId).is("form_no", null);
+        }
 
-      // A customer can send more than one cheque/money order for one order —
-      // each becomes its own payment_instruments row, only for the physical
-      // payment methods (credit_card has no instrument to deposit).
-      if (extracted.payment_method === "cheque" || extracted.payment_method === "money_order") {
-        const extractedInstruments = (extracted.payment_instruments ?? []).filter(
-          (inst) => inst.instrument_number || inst.amount != null
-        );
-        if (extractedInstruments.length > 0) {
-          await admin.from("payment_instruments").insert(
-            extractedInstruments.map((inst, i) => ({
+        // A customer can send more than one cheque/money order for one order —
+        // each becomes its own payment_instruments row, only for the physical
+        // payment methods (credit_card has no instrument to deposit).
+        if (extracted.payment_method === "cheque" || extracted.payment_method === "money_order") {
+          const extractedInstruments = (extracted.payment_instruments ?? []).filter(
+            (inst) => inst.instrument_number || inst.amount != null
+          );
+          if (extractedInstruments.length > 0) {
+            await admin.from("payment_instruments").insert(
+              extractedInstruments.map((inst, i) => ({
+                mail_order_id: orderId,
+                position: i,
+                instrument_type: extracted.payment_method,
+                instrument_number: inst.instrument_number,
+                amount: inst.amount,
+              }))
+            );
+          }
+        }
+
+        const extractedItems = (extracted.order_items ?? []).filter((it) => it.item_number);
+        if (extractedItems.length > 0) {
+          await admin.from("order_items").insert(
+            extractedItems.map((it, i) => ({
               mail_order_id: orderId,
               position: i,
-              instrument_type: extracted.payment_method,
-              instrument_number: inst.instrument_number,
-              amount: inst.amount,
+              item_number: it.item_number,
+              size: it.size,
+              qty: it.qty,
+              unit_price: it.unit_price,
+              line_total: it.qty != null && it.unit_price != null ? it.qty * it.unit_price : null,
             }))
           );
         }
-      }
-
-      const extractedItems = (extracted.order_items ?? []).filter((it) => it.item_number);
-      if (extractedItems.length > 0) {
-        await admin.from("order_items").insert(
-          extractedItems.map((it, i) => ({
-            mail_order_id: orderId,
-            position: i,
-            item_number: it.item_number,
-            size: it.size,
-            qty: it.qty,
-            unit_price: it.unit_price,
-            line_total: it.qty != null && it.unit_price != null ? it.qty * it.unit_price : null,
-          }))
-        );
       }
     } else {
       await admin.from("mail_orders").update({ extraction_status: "failed" }).eq("id", orderId);
