@@ -43,6 +43,21 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     for (const o of data ?? []) {
       actionItems.push({ id: o.id, form_no: o.form_no, customer_name: o.customer_name, label: "Awaiting cheque deposit", sub: "New order saved", color: "bg-marigold" });
     }
+
+    // An uploader can request a refund (sets refund_status to "pending"),
+    // but only the approver can actually issue it — this is the approver's
+    // signal that a request is sitting there waiting on them, otherwise
+    // there'd be no way to notice a request short of stumbling onto the
+    // order itself.
+    const { data: refundRequests } = await supabase
+      .from("mail_orders_view")
+      .select("id, form_no, customer_name")
+      .eq("refund_status", "pending")
+      .order("created_at", { ascending: false })
+      .limit(8);
+    for (const o of refundRequests ?? []) {
+      actionItems.push({ id: o.id, form_no: o.form_no, customer_name: o.customer_name, label: "Refund requested", sub: "Needs issuing", color: "bg-marigold" });
+    }
   }
 
   if (showOrderManagerQueue) {

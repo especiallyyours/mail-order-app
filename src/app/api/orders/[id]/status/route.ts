@@ -149,18 +149,38 @@ export async function POST(
     auditAction = newAssignee ? "assigned" : "unassigned";
   }
 
-  // --- Refund update (check_encashment_approver + admin) ---
+  // --- Refund update (check_encashment_approver + admin own it end-to-end;
+  // uploader may request/adjust just the amount while it's still "pending" —
+  // the actual issuing, i.e. any status past "pending" plus the
+  // confirmation #/date-issued that go with it, stays approver-only) ---
   if (body.type === "refund") {
-    if (!hasRole(roles, "check_encashment_approver")) {
+    const isApprover = hasRole(roles, "check_encashment_approver");
+    if (!isApprover && !hasRole(roles, "uploader")) {
       return NextResponse.json({ error: "Not authorised to update refund details." }, { status: 403 });
     }
-    updateData = {
-      refund_amount: body.payload.refund_amount ?? null,
-      refund_confirmation: body.payload.refund_confirmation ?? null,
-      refund_status: body.payload.refund_status ?? null,
-      date_refund_issued: body.payload.date_refund_issued ?? null,
-      refund_reaching_on: body.payload.refund_reaching_on ?? null,
-    };
+    if (isApprover) {
+      updateData = {
+        refund_amount: body.payload.refund_amount ?? null,
+        refund_confirmation: body.payload.refund_confirmation ?? null,
+        refund_status: body.payload.refund_status ?? null,
+        date_refund_issued: body.payload.date_refund_issued ?? null,
+        refund_reaching_on: body.payload.refund_reaching_on ?? null,
+      };
+    } else {
+      // Uploader lane. Once the approver has moved this past "pending"
+      // (issued/claimed/expired/returned), it's their record to keep — an
+      // uploader edit past that point could clobber real issuing details.
+      if (order.refund_status && order.refund_status !== "pending") {
+        return NextResponse.json(
+          { error: "This refund is already being handled by the approver." },
+          { status: 403 }
+        );
+      }
+      updateData = {
+        refund_amount: body.payload.refund_amount ?? null,
+        refund_status: "pending",
+      };
+    }
     auditAction = "refund_updated";
   }
 

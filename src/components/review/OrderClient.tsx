@@ -877,9 +877,12 @@ export function OrderClient({
             pending order to Completed only once it's already Placed. */}
         <OrderStatusPanel order={order} canEdit={canPlaceOrder} encClear={encClear} />
 
-        {/* Refund panel (approver) */}
-        {isApprover && (
-          <RefundPanel order={order} mismatch={mismatch} mismatchDiff={mismatchDiff} />
+        {/* Refund panel — approver owns the full lifecycle; uploader can
+            see it and request/adjust the amount, but only the approver can
+            actually issue it (see canIssue below and the server-side gate
+            in the "refund" branch of /api/orders/[id]/status). */}
+        {(isApprover || isUploader) && (
+          <RefundPanel order={order} mismatch={mismatch} mismatchDiff={mismatchDiff} canIssue={isApprover} />
         )}
 
         {/* Order Placement panel — same "who can act" rule as Order Status:
@@ -1122,11 +1125,15 @@ function OrderStatusPanel({
 }
 
 function RefundPanel({
-  order, mismatch, mismatchDiff,
+  order, mismatch, mismatchDiff, canIssue,
 }: {
   order: MailOrderRow;
   mismatch: "overpayment" | "underpayment" | null;
   mismatchDiff: number;
+  // Approver-only: everyone allowed to see this panel can request/adjust
+  // the amount, but only the approver can move it past "pending" (issuing)
+  // or touch the confirmation #/date-issued that go with an actual issue.
+  canIssue: boolean;
 }) {
   const router = useRouter();
   const [amount, setAmount]         = useState(order.refund_amount != null ? String(order.refund_amount) : mismatch === "overpayment" ? String(mismatchDiff) : "");
@@ -1138,12 +1145,19 @@ function RefundPanel({
   const [toast, setToast] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  // Once the approver has moved this past "pending", it's their record —
+  // an uploader shouldn't be able to submit over it (the server enforces
+  // this too; this just keeps the button from surfacing a false success).
+  const lockedForUploader = !canIssue && !!order.refund_status && order.refund_status !== "pending";
+
   async function submit() {
     setBusy(true); setErr(null); setToast(null);
-    const result = await updateOrderStatus(order.id, "refund", {
-      refund_amount: parseNum(amount), refund_confirmation: confirmation || null,
-      refund_status: status, date_refund_issued: issued || null, refund_reaching_on: reaching || null,
-    });
+    const result = canIssue
+      ? await updateOrderStatus(order.id, "refund", {
+          refund_amount: parseNum(amount), refund_confirmation: confirmation || null,
+          refund_status: status, date_refund_issued: issued || null, refund_reaching_on: reaching || null,
+        })
+      : await updateOrderStatus(order.id, "refund", { refund_amount: parseNum(amount) });
     setBusy(false);
     if (!result.ok) { setErr(result.error); return; }
     setToast("Updated."); router.refresh();
@@ -1162,40 +1176,56 @@ function RefundPanel({
       <div className="grid grid-cols-2 gap-2.5">
         <label className="block">
           <span className="eyebrow block mb-1">Refund Amount</span>
-          <input type="text" value={amount} onChange={e => setAmount(e.target.value)}
-            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal" />
+          <input type="text" value={amount} onChange={e => setAmount(e.target.value)} disabled={lockedForUploader}
+            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal disabled:opacity-60" />
         </label>
-        <label className="block">
-          <span className="eyebrow block mb-1">Confirmation #</span>
-          <input type="text" value={confirmation} onChange={e => setConf(e.target.value)}
-            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal" />
-        </label>
-        <div className="col-span-2">
-          <span className="eyebrow block mb-1">Refund Status</span>
-          <select value={status} onChange={e => setStatus(e.target.value as RefundStatus)}
-            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal">
-            {refundOpts.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
-        </div>
-        <label className="block">
-          <span className="eyebrow block mb-1">Date Issued</span>
-          <input type="date" value={issued} onChange={e => setIssued(e.target.value)}
-            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal" />
-        </label>
-        <label className="block">
-          <span className="eyebrow block mb-1">Reaching On (3-month expiry)</span>
-          <input type="date" value={reaching} onChange={e => setReaching(e.target.value)}
-            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal" />
-        </label>
+        {canIssue ? (
+          <label className="block">
+            <span className="eyebrow block mb-1">Confirmation #</span>
+            <input type="text" value={confirmation} onChange={e => setConf(e.target.value)}
+              className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal" />
+          </label>
+        ) : (
+          <div className="block">
+            <span className="eyebrow block mb-1">Refund Status</span>
+            <RefundBadge status={status} />
+          </div>
+        )}
+        {canIssue && (
+          <div className="col-span-2">
+            <span className="eyebrow block mb-1">Refund Status</span>
+            <select value={status} onChange={e => setStatus(e.target.value as RefundStatus)}
+              className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal">
+              {refundOpts.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </div>
+        )}
+        {canIssue && (
+          <label className="block">
+            <span className="eyebrow block mb-1">Date Issued</span>
+            <input type="date" value={issued} onChange={e => setIssued(e.target.value)}
+              className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal" />
+          </label>
+        )}
+        {canIssue && (
+          <label className="block">
+            <span className="eyebrow block mb-1">Reaching On (3-month expiry)</span>
+            <input type="date" value={reaching} onChange={e => setReaching(e.target.value)}
+              className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal" />
+          </label>
+        )}
         <div className="col-span-2 flex items-center gap-3">
           <button
             onClick={submit}
-            disabled={busy}
+            disabled={busy || lockedForUploader}
             className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
           >
             {busy && <Spinner />}
-            {busy ? "Saving…" : "Update Refund"}
+            {busy ? "Saving…" : canIssue ? "Update Refund" : "Request Refund"}
           </button>
+          {lockedForUploader && !busy && (
+            <span className="text-sm text-ink-faint">Being handled by the approver — amount is locked.</span>
+          )}
           {toast && <span className="text-sm text-verified">{toast}</span>}
           {err && <span className="text-sm text-postal">{err}</span>}
         </div>
