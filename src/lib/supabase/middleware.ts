@@ -47,9 +47,23 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
+  const AUTH_CHECK_TIMEOUT_MS = 5000;
+  const timeout = new Promise<"timeout">((resolve) =>
+    setTimeout(() => resolve("timeout"), AUTH_CHECK_TIMEOUT_MS),
+  );
+
+  const result = await Promise.race([supabase.auth.getUser(), timeout]);
+
+  if (result === "timeout") {
+    console.error(
+      `Supabase auth.getUser() timed out after ${AUTH_CHECK_TIMEOUT_MS}ms`,
+    );
+    return response;
+  }
+
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } = result;
 
   const isPublic = PUBLIC_PATHS.some((p) => path.startsWith(p));
 
