@@ -22,6 +22,10 @@ export function ExtractionBadge({ status }: { status: ExtractionStatus }) {
   return <Badge label={m.label} className={m.className} />;
 }
 
+export function DuplicateFormNoBadge() {
+  return <Badge label="Duplicate Form No" className="bg-postal-tint text-postal" />;
+}
+
 function Badge({ label, className }: { label: string; className: string }) {
   return (
     <span className={`inline-flex items-center font-mono text-[0.65rem] uppercase tracking-wide px-2 py-0.5 rounded whitespace-nowrap ${className}`}>

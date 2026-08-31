@@ -58,12 +58,31 @@ export default async function OrdersPage({
 
   // Which of this page's orders have at least one line item — a single
   // batched lookup (not one query per row) feeds the "Items Requested" check
-  // in computeOrderProgress below.
+  // in computeOrderProgress below. Run alongside the duplicate-form_no check
+  // below since both only need this page's already-fetched rows.
   const orderIds = orderRows.map(o => o.id);
-  const { data: itemRows } = orderIds.length > 0
-    ? await supabase.from("order_items").select("mail_order_id").in("mail_order_id", orderIds)
-    : { data: [] as { mail_order_id: string }[] };
+  const formNos = [...new Set(orderRows.map(o => o.form_no).filter((f): f is string => !!f))];
+  const [{ data: itemRows }, { data: formNoRows }] = await Promise.all([
+    orderIds.length > 0
+      ? supabase.from("order_items").select("mail_order_id").in("mail_order_id", orderIds)
+      : Promise.resolve({ data: [] as { mail_order_id: string }[] }),
+    // form_no has no DB uniqueness constraint, so two orders can end up with
+    // the same value (re-scanned form, filename collision, manual typo).
+    // Count occurrences across ALL orders sharing a form_no on this page —
+    // not just this page — so the flag is correct even if the duplicate
+    // lives elsewhere in the list.
+    formNos.length > 0
+      ? supabase.from("mail_orders").select("form_no").in("form_no", formNos)
+      : Promise.resolve({ data: [] as { form_no: string }[] }),
+  ]);
   const hasItemsSet = new Set((itemRows ?? []).map(i => i.mail_order_id));
+  const formNoCounts = new Map<string, number>();
+  for (const r of formNoRows ?? []) {
+    formNoCounts.set(r.form_no, (formNoCounts.get(r.form_no) ?? 0) + 1);
+  }
+  const duplicateFormNos = new Set(
+    [...formNoCounts.entries()].filter(([, count]) => count > 1).map(([formNo]) => formNo)
+  );
 
   // Only the fields the table actually renders (plus the computed progress)
   // reach the client component — card/cheque/money-order numbers and address
@@ -83,6 +102,7 @@ export default async function OrdersPage({
     assignee_id: o.assignee_id,
     refund_reaching_on: o.refund_reaching_on,
     progress: computeOrderProgress(o, hasItemsSet.has(o.id)),
+    isDuplicateFormNo: !!o.form_no && duplicateFormNos.has(o.form_no),
   }));
 
   return (

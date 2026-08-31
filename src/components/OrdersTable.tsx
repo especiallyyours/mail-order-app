@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
-import { EncashmentBadge, OrderBadge, ExtractionBadge } from "@/components/StatusBadge";
+import { EncashmentBadge, OrderBadge, ExtractionBadge, DuplicateFormNoBadge } from "@/components/StatusBadge";
 import { OrderProgressBadge } from "@/components/OrderProgress";
 import { CustomerLink } from "@/components/CustomerLink";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
@@ -26,6 +26,7 @@ type Row = {
   assignee_id: string | null;
   refund_reaching_on: string | null;
   progress: OrderProgress;
+  isDuplicateFormNo: boolean;
 };
 
 type Teammate = { id: string; full_name: string | null; email: string | null };
@@ -215,6 +216,11 @@ export function OrdersTable({
                     </Td>
                     <Td>
                       <span className="font-mono">{r.form_no || <span className="text-ink-faint">—</span>}</span>
+                      {r.isDuplicateFormNo && (
+                        <span className="flex items-center gap-1.5 mt-1">
+                          <DuplicateFormNoBadge />
+                        </span>
+                      )}
                       {r.extraction_status !== "done" && (
                         <span className="flex items-center gap-1.5 mt-1">
                           <ExtractionBadge status={r.extraction_status} />
