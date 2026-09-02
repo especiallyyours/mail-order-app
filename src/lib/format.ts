@@ -5,6 +5,7 @@ import type {
   RefundStatus,
   ExtractionStatus,
   UserRole,
+  ItemFulfillmentStatus,
 } from "./types";
 
 export const PAGE_SIZE = 50;
@@ -63,6 +64,35 @@ export const ORDER_META: Record<OrderStatus, { label: string; className: string 
   on_hold:   { label: "On Hold",      className: "bg-line text-ink-soft" },
   cancelled: { label: "Cancelled",    className: "bg-line text-ink-soft" },
 };
+
+export const ITEM_FULFILLMENT_META: Record<ItemFulfillmentStatus, { label: string; className: string }> = {
+  pending:     { label: "Pending",     className: "bg-marigold-tint text-marigold" },
+  wro_created: { label: "WRO Created", className: "bg-blue-50 text-blue-700" },
+  placed:      { label: "Placed",      className: "bg-verified-tint text-verified" },
+  refund:      { label: "Refund",      className: "bg-postal-tint text-postal" },
+};
+
+// Gate used everywhere old-vs-new order UI/logic branches. An order has
+// opted into item-level tracking the moment ANY of its order_items rows has
+// a non-null fulfillment_status — never true for an order nobody has
+// touched with the new flow, so legacy orders are guaranteed to keep
+// working through the old manual status dropdown / free-text placement
+// fields untouched.
+export function hasItemLevelTracking(items: { fulfillment_status: ItemFulfillmentStatus | null }[]): boolean {
+  return items.some((it) => it.fulfillment_status != null);
+}
+
+// Only ever meaningful for an opted-in order (see hasItemLevelTracking).
+// pending unless every item has resolved to placed/refund — collapses the
+// old 3-way pending/ordered/completed to a 2-way pending/completed flow,
+// since item-level filters already give finer-grained visibility than a
+// hidden "in progress" order-level state ever did.
+export function computeOrderStatusFromItems(items: { fulfillment_status: ItemFulfillmentStatus | null }[]): OrderStatus {
+  const allResolved =
+    items.length > 0 &&
+    items.every((it) => it.fulfillment_status === "placed" || it.fulfillment_status === "refund");
+  return allResolved ? "completed" : "pending";
+}
 
 export const CX_STATUS_META: Record<CxStatus, { label: string }> = {
   contacted_awaiting_response:   { label: "Contacted — Awaiting Response" },

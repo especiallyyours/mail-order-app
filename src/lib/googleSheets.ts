@@ -32,12 +32,12 @@ const ORDERS_HEADERS = [
   "Order Status", "Shopify Order #", "Items Ordered", "Shopify Order Value",
   "Refund Amount", "Refund Status", "Date Refund Issued", "Refund Reaching On",
   "Entry Mode", "Created At", "Updated At", "Credit Card CVV",
-  "Items Requested", "Placement Remarks",
+  "Items Requested", "Placement Remarks", "Placed Date",
 ] as const;
 
 const ITEMS_HEADERS = [
   "Order ID", "Position", "Item Number", "Item Name", "Size", "Color",
-  "Qty", "Unit Price", "Line Total",
+  "Qty", "Unit Price", "Line Total", "Fulfillment Status", "Qty Placed",
 ] as const;
 
 const INSTRUMENTS_HEADERS = [
@@ -130,7 +130,7 @@ function orderToRow(order: Record<string, unknown>, itemsRequested: string): unk
     order.order_status, order.shopify_order_number, order.items_ordered, order.shopify_order_value,
     order.refund_amount, order.refund_status, order.date_refund_issued, order.refund_reaching_on,
     order.entry_mode, order.created_at, order.updated_at, order.credit_card_cvv,
-    itemsRequested, order.order_placement_remarks,
+    itemsRequested, order.order_placement_remarks, order.placed_date,
   ];
 }
 
@@ -258,7 +258,7 @@ export async function syncOrderRow(orderId: string): Promise<void> {
     if (items && items.length > 0) {
       const itemRows = items.map(it => [
         orderId, it.position, it.item_number, it.item_name, it.size, it.color,
-        it.qty, it.unit_price, it.line_total,
+        it.qty, it.unit_price, it.line_total, it.fulfillment_status, it.qty_placed,
       ]);
       await sheets.spreadsheets.values.append({
         spreadsheetId: SPREADSHEET_ID!,

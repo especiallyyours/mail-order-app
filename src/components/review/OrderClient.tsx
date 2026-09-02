@@ -11,12 +11,12 @@ import { HelpTip } from "@/components/HelpTip";
 import { Spinner } from "@/components/Spinner";
 import { EncashmentBadge, OrderBadge, RefundBadge, ExtractionBadge } from "@/components/StatusBadge";
 import { OrderProgressBadge } from "@/components/OrderProgress";
-import { money, daysUntil, hasRole, nextStepLabel } from "@/lib/format";
+import { money, daysUntil, hasRole, nextStepLabel, hasItemLevelTracking, computeOrderStatusFromItems, ITEM_FULFILLMENT_META } from "@/lib/format";
 import { isFullyCleared, sumInstrumentAmounts } from "@/lib/paymentInstruments";
 import type { OrderProgress } from "@/lib/orderProgress";
 import type {
   UserRole, MailOrderRow, OrderItemRow, PaymentInstrumentRow, InstrumentType, PaymentMethod,
-  EncashmentStatus, OrderStatus, RefundStatus, ExtractionStatus, CxStatus, ItemRow,
+  EncashmentStatus, OrderStatus, RefundStatus, ExtractionStatus, CxStatus, ItemRow, ItemFulfillmentStatus,
 } from "@/lib/types";
 
 // ─── helpers ───────────────────────────────────────────────────────────────
@@ -357,6 +357,7 @@ export function OrderClient({
       id, mail_order_id: order.id, position: prev.length,
       item_number: null, item_name: null, size: null, color: null,
       qty: null, unit_price: null, line_total: null,
+      fulfillment_status: null, qty_placed: null,
     }]);
     setQtyText(prev => ({ ...prev, [id]: "" }));
     setPriceText(prev => ({ ...prev, [id]: "" }));
@@ -396,6 +397,47 @@ export function OrderClient({
     setPriceText(prev => ({ ...prev, [items[i].id]: item.last_price != null ? String(item.last_price) : prev[items[i].id] }));
   }
 
+  // Per-item fulfillment tracking — see hasItemLevelTracking()/
+  // computeOrderStatusFromItems() in lib/format.ts. Setting "placed"
+  // auto-fills qty_placed from the requested qty (editable afterward),
+  // mirroring how onItemSelect above auto-fills unit_price from the item
+  // master.
+  function setFulfillmentStatus(i: number, status: ItemFulfillmentStatus | null) {
+    setItems(prev => prev.map((row, idx) => {
+      if (idx !== i) return row;
+      const qty_placed = status === "placed" && row.qty_placed == null ? row.qty : row.qty_placed;
+      return { ...row, fulfillment_status: status, qty_placed };
+    }));
+  }
+  function setQtyPlaced(i: number, text: string) {
+    setItems(prev => prev.map((row, idx) => idx === i ? { ...row, qty_placed: parseNum(text) } : row));
+  }
+
+  const [fulfillmentBusy, setFulfillmentBusy] = useState(false);
+  const [fulfillmentToast, setFulfillmentToast] = useState<string | null>(null);
+  const [fulfillmentErr, setFulfillmentErr] = useState<string | null>(null);
+
+  async function submitItemFulfillment() {
+    setFulfillmentBusy(true); setFulfillmentErr(null); setFulfillmentToast(null);
+    const res = await fetch(`/api/orders/${order.id}/status`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "item_fulfillment",
+        payload: { items: items.map(it => ({ id: it.id, fulfillment_status: it.fulfillment_status, qty_placed: it.qty_placed })) },
+      }),
+    });
+    const data = await res.json();
+    setFulfillmentBusy(false);
+    if (!res.ok) { setFulfillmentErr(data.error ?? "Update failed."); return; }
+    // Fresh order + items straight from the response — router.refresh()
+    // alone wouldn't reach state already seeded at mount (same reason
+    // retryExtraction above does this).
+    if (data.order) setOrder(data.order);
+    if (data.orderItems) setItems(data.orderItems);
+    setFulfillmentToast("Updated."); router.refresh();
+  }
+
   // ── payment instrument helpers (cheque/money order — an order can have
   // more than one, e.g. two money orders covering one order) ─────────────
   function addInstrument(type: InstrumentType) {
@@ -426,6 +468,11 @@ export function OrderClient({
   // approver hand-off needed since there's no cheque/money order to deposit).
   const canPlaceOrder = isOrderManager || (cardPaymentReady && isUploader);
   const refundExpiry = daysUntil(order.refund_reaching_on);
+  // Has this order ever used the item-level fulfillment flow — see
+  // hasItemLevelTracking()'s doc comment in lib/format.ts. Drives whether
+  // Order Status/Order Placement show the old manual dropdown/free-text
+  // flow (legacy orders, untouched) or the new computed one.
+  const optedIn = hasItemLevelTracking(items);
 
   return (
     <div className="grid lg:grid-cols-2 gap-5 items-start">
@@ -743,11 +790,50 @@ export function OrderClient({
                   <Field label="Qty" value={qtyText[it.id] ?? ""} onChange={v => setQty(i, v)} mono disabled={!isUploader || !editing} placeholder="0" />
                   <Field label="Unit Price" value={priceText[it.id] ?? ""} onChange={v => setUnitPrice(i, v)} mono disabled={!isUploader || !editing} placeholder="0.00" />
                   <Field label="Line Total" value={it.line_total != null ? String(it.line_total) : ""} onChange={v => setItem(i, "line_total", parseNum(v))} mono disabled={!isUploader || !editing} />
+                  {canPlaceOrder && encClear && (
+                    <>
+                      <label className="block">
+                        <span className="eyebrow mb-1 block">Fulfillment</span>
+                        <select
+                          value={it.fulfillment_status ?? ""}
+                          onChange={e => setFulfillmentStatus(i, (e.target.value || null) as ItemFulfillmentStatus | null)}
+                          className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal"
+                        >
+                          <option value="">— Not Tracked —</option>
+                          {(Object.keys(ITEM_FULFILLMENT_META) as ItemFulfillmentStatus[]).map(s => (
+                            <option key={s} value={s}>{ITEM_FULFILLMENT_META[s].label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <Field
+                        label="Qty Placed"
+                        value={it.qty_placed != null ? String(it.qty_placed) : ""}
+                        onChange={v => setQtyPlaced(i, v)}
+                        mono
+                        disabled={it.fulfillment_status !== "placed"}
+                        placeholder="0"
+                      />
+                    </>
+                  )}
                 </div>
               </div>
             ))}
             {isUploader && editing && (
               <button onClick={addItem} className="text-sm text-teal hover:underline">+ Add item</button>
+            )}
+            {canPlaceOrder && encClear && items.length > 0 && (
+              <div className="flex items-center gap-3 pt-1">
+                <button
+                  onClick={submitItemFulfillment}
+                  disabled={fulfillmentBusy}
+                  className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
+                >
+                  {fulfillmentBusy && <Spinner />}
+                  {fulfillmentBusy ? "Saving…" : "Save Item Fulfillment"}
+                </button>
+                {fulfillmentToast && <span className="text-sm text-verified">{fulfillmentToast}</span>}
+                {fulfillmentErr && <span className="text-sm text-postal">{fulfillmentErr}</span>}
+              </div>
             )}
           </div>
         </Section>
@@ -875,19 +961,23 @@ export function OrderClient({
             the Order Placement panel below (see canPlaceOrder), so Items
             Ordered/Remarks are always captured — this dropdown can move a
             pending order to Completed only once it's already Placed. */}
-        <OrderStatusPanel order={order} canEdit={canPlaceOrder} encClear={encClear} />
+        <OrderStatusPanel order={order} items={items} optedIn={optedIn} canEdit={canPlaceOrder} encClear={encClear} />
 
         {/* Refund panel — approver owns the full lifecycle; uploader can
             see it and request/adjust the amount, but only the approver can
             actually issue it (see canIssue below and the server-side gate
-            in the "refund" branch of /api/orders/[id]/status). */}
+            in the "refund" branch of /api/orders/[id]/status). Keyed by
+            refund_amount so it remounts (re-picks-up the fresh pre-filled
+            default) when item-fulfillment auto-computes a new amount — its
+            own internal state otherwise only seeds once at mount, same as
+            every other panel here. */}
         {(isApprover || isUploader) && (
-          <RefundPanel order={order} mismatch={mismatch} mismatchDiff={mismatchDiff} canIssue={isApprover} />
+          <RefundPanel key={`refund-${order.refund_amount}`} order={order} mismatch={mismatch} mismatchDiff={mismatchDiff} canIssue={isApprover} />
         )}
 
         {/* Order Placement panel — same "who can act" rule as Order Status:
             order_manager, or the uploader themselves for a card-ready order */}
-        {canPlaceOrder && encClear && <ShopifyPanel order={order} />}
+        {canPlaceOrder && encClear && <ShopifyPanel order={order} optedIn={optedIn} />}
         {canPlaceOrder && !encClear && (
           <div className="rounded-xl border border-line bg-surface p-4">
             <h2 className="font-[family-name:var(--font-display)] font-semibold mb-2">Order Placement</h2>
@@ -1049,6 +1139,51 @@ function InstrumentStatusPanel({
 }
 
 function OrderStatusPanel({
+  order, items, optedIn, canEdit, encClear,
+}: {
+  order: MailOrderRow;
+  items: OrderItemRow[];
+  optedIn: boolean;
+  canEdit: boolean;
+  encClear: boolean;
+}) {
+  if (optedIn) return <ComputedOrderStatusPanel order={order} items={items} />;
+
+  return <LegacyOrderStatusPanel order={order} canEdit={canEdit} encClear={encClear} />;
+}
+
+// Opted-in orders (at least one item using the new fulfillment flow) never
+// get a manual status choice — order_status is a pure rollup of item
+// statuses (see computeOrderStatusFromItems), written server-side by the
+// item_fulfillment endpoint. This is read-only by design.
+function ComputedOrderStatusPanel({ order, items }: { order: MailOrderRow; items: OrderItemRow[] }) {
+  const counts = items.reduce<Record<string, number>>((acc, it) => {
+    const key = it.fulfillment_status ?? "pending";
+    acc[key] = (acc[key] ?? 0) + 1;
+    return acc;
+  }, {});
+  const breakdown = (Object.keys(ITEM_FULFILLMENT_META) as ItemFulfillmentStatus[])
+    .filter(s => counts[s])
+    .map(s => `${counts[s]} ${ITEM_FULFILLMENT_META[s].label.toLowerCase()}`)
+    .join(" · ");
+
+  return (
+    <Section title="Order Status">
+      <div className="space-y-2">
+        <OrderBadge status={computeOrderStatusFromItems(items)} />
+        {breakdown && <p className="text-xs text-ink-soft">{breakdown}</p>}
+        {order.placed_date && (
+          <p className="text-xs text-ink-faint">Placed {order.placed_date}</p>
+        )}
+        <p className="text-xs text-ink-faint">
+          Computed automatically from item fulfillment below — completes once every item is Placed or Refund.
+        </p>
+      </div>
+    </Section>
+  );
+}
+
+function LegacyOrderStatusPanel({
   order, canEdit, encClear,
 }: {
   order: MailOrderRow;
@@ -1234,7 +1369,7 @@ function RefundPanel({
   );
 }
 
-function ShopifyPanel({ order }: { order: MailOrderRow }) {
+function ShopifyPanel({ order, optedIn }: { order: MailOrderRow; optedIn: boolean }) {
   const router = useRouter();
   const [orderId, setOrderId] = useState(order.shopify_order_number ?? "");
   const [itemsOrdered, setItemsOrdered] = useState(order.items_ordered ?? "");
@@ -1247,8 +1382,10 @@ function ShopifyPanel({ order }: { order: MailOrderRow }) {
     setBusy(true); setErr(null); setToast(null);
     const result = await updateOrderStatus(order.id, "shopify", {
       shopify_order_number: orderId || null,
-      items_ordered: itemsOrdered || null,
-      order_placement_remarks: remarks || null,
+      // Opted-in orders no longer use these free-text fields — superseded
+      // by the structured per-item fulfillment data.
+      items_ordered: optedIn ? null : (itemsOrdered || null),
+      order_placement_remarks: optedIn ? null : (remarks || null),
     });
     setBusy(false);
     if (!result.ok) { setErr(result.error); return; }
@@ -1261,34 +1398,43 @@ function ShopifyPanel({ order }: { order: MailOrderRow }) {
         <div className="col-span-2">
           <Field label="Shopify Order #" value={orderId} onChange={setOrderId} mono placeholder="Paste the Shopify order ID" />
         </div>
-        <div className="col-span-2">
-          <span className="eyebrow block mb-1">Items Ordered</span>
-          <textarea
-            value={itemsOrdered}
-            onChange={e => setItemsOrdered(e.target.value)}
-            rows={2}
-            placeholder="Item numbers actually placed on Shopify — compare against Items Requested above"
-            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal resize-none"
-          />
-        </div>
-        <div className="col-span-2">
-          <span className="eyebrow block mb-1">Remarks</span>
-          <textarea
-            value={remarks}
-            onChange={e => setRemarks(e.target.value)}
-            rows={2}
-            placeholder="If any requested item wasn't ordered, note why (e.g. out of stock)"
-            className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal resize-none"
-          />
-        </div>
+        {!optedIn && (
+          <>
+            <div className="col-span-2">
+              <span className="eyebrow block mb-1">Items Ordered</span>
+              <textarea
+                value={itemsOrdered}
+                onChange={e => setItemsOrdered(e.target.value)}
+                rows={2}
+                placeholder="Item numbers actually placed on Shopify — compare against Items Requested above"
+                className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal resize-none"
+              />
+            </div>
+            <div className="col-span-2">
+              <span className="eyebrow block mb-1">Remarks</span>
+              <textarea
+                value={remarks}
+                onChange={e => setRemarks(e.target.value)}
+                rows={2}
+                placeholder="If any requested item wasn't ordered, note why (e.g. out of stock)"
+                className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal resize-none"
+              />
+            </div>
+          </>
+        )}
+        {optedIn && (
+          <p className="col-span-2 text-xs text-ink-faint">
+            Fulfillment is tracked per item in Items Requested above — this field is just the reference order number.
+          </p>
+        )}
         <div className="col-span-2 flex items-center gap-3">
           <button
             onClick={submit}
-            disabled={busy || !orderId.trim()}
+            disabled={busy || (!optedIn && !orderId.trim())}
             className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
           >
             {busy && <Spinner />}
-            {busy ? "Saving…" : "Mark Order Placed"}
+            {busy ? "Saving…" : optedIn ? "Save Shopify Order #" : "Mark Order Placed"}
           </button>
           {toast && <span className="text-sm text-verified">{toast}</span>}
           {err && <span className="text-sm text-postal">{err}</span>}

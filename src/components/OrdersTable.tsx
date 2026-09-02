@@ -25,6 +25,7 @@ type Row = {
   extraction_status: ExtractionStatus;
   assignee_id: string | null;
   refund_reaching_on: string | null;
+  placed_date: string | null;
   progress: OrderProgress;
   isDuplicateFormNo: boolean;
 };
@@ -196,6 +197,7 @@ export function OrdersTable({
                 <Th right>Amount</Th>
                 <Th>Cheque Deposit</Th>
                 <Th>Order</Th>
+                <Th>Placed</Th>
                 <Th>Progress</Th>
                 <Th>Assigned To</Th>
                 {canDelete && <Th right>Action</Th>}
@@ -249,6 +251,7 @@ export function OrdersTable({
                     <Td right mono>{money(r.mail_order_amount)}</Td>
                     <Td><EncashmentBadge status={r.encashment_status} /></Td>
                     <Td><OrderBadge status={r.order_status} /></Td>
+                    <Td mono>{r.placed_date ? fmtDate(r.placed_date) : <span className="text-ink-faint">—</span>}</Td>
                     <Td><OrderProgressBadge progress={r.progress} compact /></Td>
                     <Td>
                       {assigneeName(r.assignee_id) || <span className="text-ink-faint">Unassigned</span>}
