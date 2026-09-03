@@ -79,7 +79,7 @@ export const ORDER_META: Record<OrderStatus, { label: string; className: string 
 
 export const ITEM_FULFILLMENT_META: Record<ItemFulfillmentStatus, { label: string; className: string }> = {
   pending:     { label: "Pending",     className: "bg-marigold-tint text-marigold" },
-  wro_created: { label: "WRO Created", className: "bg-blue-50 text-blue-700" },
+  wro_created: { label: "Pre Order",   className: "bg-blue-50 text-blue-700" },
   placed:      { label: "Placed",      className: "bg-verified-tint text-verified" },
   refund:      { label: "Refund",      className: "bg-postal-tint text-postal" },
 };
