@@ -149,6 +149,13 @@ export function OrderClient({
   const router = useRouter();
   const [order, setOrder] = useState<MailOrderRow>(initialOrder);
   const [items, setItems] = useState<OrderItemRow[]>(initialItems);
+  // Which item ids actually exist as order_items rows right now — item
+  // fulfillment can only act on these (it updates existing rows, never
+  // inserts). Starts from what was loaded, and is refreshed to match
+  // `items` every time the uploader's Save succeeds (that save does a
+  // delete-and-reinsert of the whole set, so afterward every current id is
+  // real). A newly-added-but-not-yet-saved item is never in this set.
+  const [persistedItemIds, setPersistedItemIds] = useState<Set<string>>(() => new Set(initialItems.map(it => it.id)));
   const [instruments, setInstruments] = useState<PaymentInstrumentRow[]>(initialInstruments);
   // Raw typed text per instrument, same trailing-decimal-point problem as
   // qtyText/priceText above.
@@ -347,6 +354,11 @@ export function OrderClient({
     const data = await res.json();
     setSaving(false);
     if (!res.ok) { setErr(data.error); return; }
+    // Exactly the ids in `items` are now real order_items rows (this save
+    // does a delete-and-reinsert of the whole set) — item_fulfillment below
+    // can only act on ids in this set, since it updates existing rows and
+    // never inserts new ones.
+    setPersistedItemIds(new Set(items.map(it => it.id)));
     setToast("Saved."); setEditing(false); router.refresh();
   }
 
@@ -419,22 +431,52 @@ export function OrderClient({
 
   async function submitItemFulfillment() {
     setFulfillmentBusy(true); setFulfillmentErr(null); setFulfillmentToast(null);
+    // Items not yet saved (new, or an id the last Save didn't include) have
+    // no order_items row for the server to update — sending them would
+    // silently no-op, so leave them out and say so up front instead.
+    const unsaved = items.filter(it => !persistedItemIds.has(it.id) && it.fulfillment_status != null);
+    if (unsaved.length > 0) {
+      setFulfillmentBusy(false);
+      setFulfillmentErr(`Save the order first — ${unsaved.length} item(s) with a fulfillment status set haven't been saved yet.`);
+      return;
+    }
     const res = await fetch(`/api/orders/${order.id}/status`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         type: "item_fulfillment",
-        payload: { items: items.map(it => ({ id: it.id, fulfillment_status: it.fulfillment_status, qty_placed: it.qty_placed })) },
+        payload: {
+          items: items
+            .filter(it => persistedItemIds.has(it.id))
+            .map(it => ({ id: it.id, fulfillment_status: it.fulfillment_status, qty_placed: it.qty_placed })),
+        },
       }),
     });
     const data = await res.json();
     setFulfillmentBusy(false);
     if (!res.ok) { setFulfillmentErr(data.error ?? "Update failed."); return; }
-    // Fresh order + items straight from the response — router.refresh()
-    // alone wouldn't reach state already seeded at mount (same reason
-    // retryExtraction above does this).
-    if (data.order) setOrder(data.order);
-    if (data.orderItems) setItems(data.orderItems);
+    // Merge in only the fields this endpoint actually writes
+    // (order_status/placed_date/refund_amount; fulfillment_status/
+    // qty_placed per item) rather than replacing order/items wholesale —
+    // this endpoint never touches item_number/qty/unit_price/line_total and
+    // never inserts new rows (those only happen via the uploader's Save),
+    // so a blind overwrite here would revert any locally-edited-but-unsaved
+    // item fields and drop any newly-added-but-unsaved item entirely.
+    if (data.order) {
+      setOrder(o => ({
+        ...o,
+        order_status: data.order.order_status,
+        placed_date: data.order.placed_date,
+        refund_amount: data.order.refund_amount,
+      }));
+    }
+    if (data.orderItems) {
+      const freshById = new Map((data.orderItems as OrderItemRow[]).map(it => [it.id, it]));
+      setItems(prev => prev.map(it => {
+        const fresh = freshById.get(it.id);
+        return fresh ? { ...it, fulfillment_status: fresh.fulfillment_status, qty_placed: fresh.qty_placed } : it;
+      }));
+    }
     setFulfillmentToast("Updated."); router.refresh();
   }
 
