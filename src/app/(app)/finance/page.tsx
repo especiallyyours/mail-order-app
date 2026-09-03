@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { EncashmentBadge, RefundBadge } from "@/components/StatusBadge";
 import { CustomerLink } from "@/components/CustomerLink";
+import { RefundsTrend } from "@/components/RefundsTrend";
 import { money, fmtDate, daysUntil } from "@/lib/format";
 import type { EncashmentStatus, RefundStatus } from "@/lib/types";
 
@@ -77,6 +78,7 @@ export default async function FinancePage() {
 
       <section>
         <h2 className="font-[family-name:var(--font-display)] font-semibold mb-3">Refunds</h2>
+        {refundRows.length > 0 && <RefundsTrend refunds={refundRows} />}
         {refundRows.length === 0 ? (
           <Empty text="No refunds in progress." />
         ) : (
