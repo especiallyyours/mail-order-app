@@ -272,7 +272,17 @@ export function OrderClient({
     order.payment_method === "cheque" || order.payment_method === "money_order"
       ? sumInstrumentAmounts(instruments)
       : null;
-  const orderAmt = order.mail_order_amount;
+  // What the order is actually worth once refunded items are excluded —
+  // for a legacy/untouched order this is always 0 (no item ever has
+  // fulfillment_status "refund"), so orderAmt is unchanged and nothing
+  // about the mismatch banner changes for those orders. Must stay in sync
+  // with the refund_amount formula in the item_fulfillment branch of
+  // /api/orders/[id]/status — same "what they paid minus what's actually
+  // being delivered" balance, computed here for display, there for saving.
+  const refundedItemsValue = items
+    .filter(it => it.fulfillment_status === "refund")
+    .reduce((sum, it) => sum + (it.unit_price ?? 0) * (it.qty ?? 0), 0);
+  const orderAmt = order.mail_order_amount != null ? order.mail_order_amount - refundedItemsValue : null;
   const mismatch =
     paymentAmount != null && orderAmt != null && Math.abs(paymentAmount - orderAmt) > 0.005
       ? paymentAmount > orderAmt ? "overpayment" : "underpayment"
@@ -786,7 +796,8 @@ export function OrderClient({
           <div className="rounded-lg border border-marigold/40 bg-marigold-tint px-4 py-3">
             <p className="text-sm font-medium text-marigold">Overpayment — Refund Due</p>
             <p className="text-sm text-[#7a4a08] mt-0.5">
-              Payment received ({money(paymentAmount)}) exceeds order total ({money(orderAmt)}).
+              Payment received ({money(paymentAmount)}) exceeds order total ({money(orderAmt)}
+              {refundedItemsValue > 0 && <>, after {money(refundedItemsValue)} in refunded items</>}).
               Refund of <strong>{money(mismatchDiff)}</strong> to be issued to customer.
             </p>
           </div>
@@ -795,7 +806,8 @@ export function OrderClient({
           <div className="rounded-lg border border-postal/40 bg-postal-tint px-4 py-3">
             <p className="text-sm font-medium text-postal">Underpayment — Action Required</p>
             <p className="text-sm text-[#7a1c0c] mt-0.5">
-              Payment received ({money(paymentAmount)}) is less than order total ({money(orderAmt)}).
+              Payment received ({money(paymentAmount)}) is less than order total ({money(orderAmt)}
+              {refundedItemsValue > 0 && <>, after {money(refundedItemsValue)} in refunded items</>}).
               Customer owes <strong>{money(mismatchDiff)}</strong> before order can proceed.
             </p>
           </div>

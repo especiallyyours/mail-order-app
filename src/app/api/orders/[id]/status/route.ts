@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasRole, hasItemLevelTracking, computeOrderStatusFromItems } from "@/lib/format";
 import { syncOrderRow } from "@/lib/googleSheets";
-import { isFullyCleared } from "@/lib/paymentInstruments";
+import { isFullyCleared, sumInstrumentAmounts } from "@/lib/paymentInstruments";
 import type { EncashmentStatus, OrderStatus, ItemFulfillmentStatus } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -231,10 +231,31 @@ export async function POST(
     // Never a blanket recalculation, so refund_amount values entered
     // manually before this feature existed (on orders with no flagged
     // items) are structurally untouched by this code path.
+    //
+    // The amount is the full balance owed back to the customer, not just
+    // the flagged items' value: what they paid minus what the order is
+    // actually worth once refunded items are excluded. This folds any
+    // payment overpayment in automatically instead of it being a second,
+    // disconnected number — mirrors the client-side mismatch calculation in
+    // OrderClient.tsx (see its "mismatch logic" comment), which must stay
+    // in sync with this formula.
     if (refundFlagChanged) {
-      mailOrderUpdate.refund_amount = patched
+      const refundedItemsValue = patched
         .filter((it) => it.fulfillment_status === "refund")
         .reduce((sum, it) => sum + (it.unit_price ?? 0) * (it.qty ?? 0), 0);
+      // Only cheque/money-order payments are tracked against a total this
+      // way (a credit card is charged the order amount directly, no
+      // separate mismatch concept) — for those, this is just the refunded
+      // items' value.
+      const paymentAmount =
+        order.payment_method === "cheque" || order.payment_method === "money_order"
+          ? sumInstrumentAmounts(instruments ?? [])
+          : null;
+      const overpaymentComponent = paymentAmount != null ? paymentAmount - (order.mail_order_amount ?? 0) : 0;
+      // Floored at 0 — a negative result means the customer still owes
+      // money even after the refunded items are credited back, which is
+      // what the underpayment banner communicates, not this field.
+      mailOrderUpdate.refund_amount = Math.max(0, overpaymentComponent + refundedItemsValue);
     }
 
     if (Object.keys(mailOrderUpdate).length > 0) {
