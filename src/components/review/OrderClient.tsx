@@ -1125,7 +1125,7 @@ function OrderStatusPanel({
   canEdit: boolean;
   encClear: boolean;
 }) {
-  if (optedIn) return <ComputedOrderStatusPanel order={order} items={items} />;
+  if (optedIn) return <ComputedOrderStatusPanel items={items} />;
 
   return <LegacyOrderStatusPanel order={order} canEdit={canEdit} encClear={encClear} />;
 }
@@ -1134,29 +1134,10 @@ function OrderStatusPanel({
 // get a manual status choice — order_status is a pure rollup of item
 // statuses (see computeOrderStatusFromItems), written server-side by the
 // item_fulfillment endpoint. This is read-only by design.
-function ComputedOrderStatusPanel({ order, items }: { order: MailOrderRow; items: OrderItemRow[] }) {
-  const counts = items.reduce<Record<string, number>>((acc, it) => {
-    const key = it.fulfillment_status ?? "pending";
-    acc[key] = (acc[key] ?? 0) + 1;
-    return acc;
-  }, {});
-  const breakdown = (Object.keys(ITEM_FULFILLMENT_META) as ItemFulfillmentStatus[])
-    .filter(s => counts[s])
-    .map(s => `${counts[s]} ${ITEM_FULFILLMENT_META[s].label.toLowerCase()}`)
-    .join(" · ");
-
+function ComputedOrderStatusPanel({ items }: { items: OrderItemRow[] }) {
   return (
     <Section title="Order Status">
-      <div className="space-y-2">
-        <OrderBadge status={computeOrderStatusFromItems(items)} />
-        {breakdown && <p className="text-xs text-ink-soft">{breakdown}</p>}
-        {order.placed_date && (
-          <p className="text-xs text-ink-faint">Placed {order.placed_date}</p>
-        )}
-        <p className="text-xs text-ink-faint">
-          Computed automatically from item fulfillment below — completes once every item is Placed or Refund.
-        </p>
-      </div>
+      <OrderBadge status={computeOrderStatusFromItems(items)} />
     </Section>
   );
 }
