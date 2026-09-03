@@ -417,20 +417,14 @@ export function OrderClient({
   const [fulfillmentToast, setFulfillmentToast] = useState<string | null>(null);
   const [fulfillmentErr, setFulfillmentErr] = useState<string | null>(null);
 
-  // shopifyOrderNumber, when passed, is saved atomically alongside the item
-  // statuses — ShopifyPanel (Order Placement) is the one place both are
-  // edited together, so one submit covers both instead of two round trips.
-  async function submitItemFulfillment(shopifyOrderNumber?: string) {
+  async function submitItemFulfillment() {
     setFulfillmentBusy(true); setFulfillmentErr(null); setFulfillmentToast(null);
     const res = await fetch(`/api/orders/${order.id}/status`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         type: "item_fulfillment",
-        payload: {
-          items: items.map(it => ({ id: it.id, fulfillment_status: it.fulfillment_status, qty_placed: it.qty_placed })),
-          ...(shopifyOrderNumber !== undefined ? { shopify_order_number: shopifyOrderNumber || null } : {}),
-        },
+        payload: { items: items.map(it => ({ id: it.id, fulfillment_status: it.fulfillment_status, qty_placed: it.qty_placed })) },
       }),
     });
     const data = await res.json();
@@ -796,11 +790,50 @@ export function OrderClient({
                   <Field label="Qty" value={qtyText[it.id] ?? ""} onChange={v => setQty(i, v)} mono disabled={!isUploader || !editing} placeholder="0" />
                   <Field label="Unit Price" value={priceText[it.id] ?? ""} onChange={v => setUnitPrice(i, v)} mono disabled={!isUploader || !editing} placeholder="0.00" />
                   <Field label="Line Total" value={it.line_total != null ? String(it.line_total) : ""} onChange={v => setItem(i, "line_total", parseNum(v))} mono disabled={!isUploader || !editing} />
+                  {canPlaceOrder && encClear && (
+                    <>
+                      <label className="block">
+                        <span className="eyebrow mb-1 block">Fulfillment</span>
+                        <select
+                          value={it.fulfillment_status ?? ""}
+                          onChange={e => setFulfillmentStatus(i, (e.target.value || null) as ItemFulfillmentStatus | null)}
+                          className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal"
+                        >
+                          <option value="">— Not Tracked —</option>
+                          {(Object.keys(ITEM_FULFILLMENT_META) as ItemFulfillmentStatus[]).map(s => (
+                            <option key={s} value={s}>{ITEM_FULFILLMENT_META[s].label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <Field
+                        label="Qty Placed"
+                        value={it.qty_placed != null ? String(it.qty_placed) : ""}
+                        onChange={v => setQtyPlaced(i, v)}
+                        mono
+                        disabled={it.fulfillment_status !== "placed"}
+                        placeholder="0"
+                      />
+                    </>
+                  )}
                 </div>
               </div>
             ))}
             {isUploader && editing && (
               <button onClick={addItem} className="text-sm text-teal hover:underline">+ Add item</button>
+            )}
+            {canPlaceOrder && encClear && items.length > 0 && (
+              <div className="flex items-center gap-3 pt-1">
+                <button
+                  onClick={submitItemFulfillment}
+                  disabled={fulfillmentBusy}
+                  className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
+                >
+                  {fulfillmentBusy && <Spinner />}
+                  {fulfillmentBusy ? "Saving…" : "Save Item Fulfillment"}
+                </button>
+                {fulfillmentToast && <span className="text-sm text-verified">{fulfillmentToast}</span>}
+                {fulfillmentErr && <span className="text-sm text-postal">{fulfillmentErr}</span>}
+              </div>
             )}
           </div>
         </Section>
@@ -944,18 +977,7 @@ export function OrderClient({
 
         {/* Order Placement panel — same "who can act" rule as Order Status:
             order_manager, or the uploader themselves for a card-ready order */}
-        {canPlaceOrder && encClear && (
-          <ShopifyPanel
-            order={order}
-            items={items}
-            setFulfillmentStatus={setFulfillmentStatus}
-            setQtyPlaced={setQtyPlaced}
-            submitItemFulfillment={submitItemFulfillment}
-            busy={fulfillmentBusy}
-            toast={fulfillmentToast}
-            err={fulfillmentErr}
-          />
-        )}
+        {canPlaceOrder && encClear && <ShopifyPanel order={order} optedIn={optedIn} />}
         {canPlaceOrder && !encClear && (
           <div className="rounded-xl border border-line bg-surface p-4">
             <h2 className="font-[family-name:var(--font-display)] font-semibold mb-2">Order Placement</h2>
@@ -1328,85 +1350,72 @@ function RefundPanel({
   );
 }
 
-// Order Placement — where the Order Manager both records the Shopify order
-// number and sets each item's fulfillment status. One submit saves both
-// together (see submitItemFulfillment's shopifyOrderNumber param). The old
-// free-text Items Ordered/Remarks fields are gone from this form going
-// forward — replaced by the structured per-item list below — but any
-// legacy text already saved on this order (from before this change) still
-// shows as a read-only reference so it's never silently hidden.
-function ShopifyPanel({
-  order, items, setFulfillmentStatus, setQtyPlaced, submitItemFulfillment, busy, toast, err,
-}: {
-  order: MailOrderRow;
-  items: OrderItemRow[];
-  setFulfillmentStatus: (i: number, status: ItemFulfillmentStatus | null) => void;
-  setQtyPlaced: (i: number, text: string) => void;
-  submitItemFulfillment: (shopifyOrderNumber?: string) => Promise<void>;
-  busy: boolean;
-  toast: string | null;
-  err: string | null;
-}) {
+function ShopifyPanel({ order, optedIn }: { order: MailOrderRow; optedIn: boolean }) {
+  const router = useRouter();
   const [orderId, setOrderId] = useState(order.shopify_order_number ?? "");
+  const [itemsOrdered, setItemsOrdered] = useState(order.items_ordered ?? "");
+  const [remarks, setRemarks] = useState(order.order_placement_remarks ?? "");
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function submit() {
+    setBusy(true); setErr(null); setToast(null);
+    const result = await updateOrderStatus(order.id, "shopify", {
+      shopify_order_number: orderId || null,
+      // Opted-in orders no longer use these free-text fields — superseded
+      // by the structured per-item fulfillment data.
+      items_ordered: optedIn ? null : (itemsOrdered || null),
+      order_placement_remarks: optedIn ? null : (remarks || null),
+    });
+    setBusy(false);
+    if (!result.ok) { setErr(result.error); return; }
+    setToast("Updated."); router.refresh();
+  }
 
   return (
     <Section title="Order Placement">
-      <div className="space-y-3">
-        <Field label="Shopify Order #" value={orderId} onChange={setOrderId} mono placeholder="Paste the Shopify order ID" />
-
-        {(order.items_ordered || order.order_placement_remarks) && (
-          <div className="rounded-lg border border-line bg-paper/60 p-2.5 space-y-1">
-            <p className="eyebrow">Previously recorded (legacy)</p>
-            {order.items_ordered && <p className="text-xs font-mono text-ink-soft">Items Ordered: {order.items_ordered}</p>}
-            {order.order_placement_remarks && <p className="text-xs text-ink-soft">Remarks: {order.order_placement_remarks}</p>}
-          </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        <div className="col-span-2">
+          <Field label="Shopify Order #" value={orderId} onChange={setOrderId} mono placeholder="Paste the Shopify order ID" />
+        </div>
+        {!optedIn && (
+          <>
+            <div className="col-span-2">
+              <span className="eyebrow block mb-1">Items Ordered</span>
+              <textarea
+                value={itemsOrdered}
+                onChange={e => setItemsOrdered(e.target.value)}
+                rows={2}
+                placeholder="Item numbers actually placed on Shopify — compare against Items Requested above"
+                className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal resize-none"
+              />
+            </div>
+            <div className="col-span-2">
+              <span className="eyebrow block mb-1">Remarks</span>
+              <textarea
+                value={remarks}
+                onChange={e => setRemarks(e.target.value)}
+                rows={2}
+                placeholder="If any requested item wasn't ordered, note why (e.g. out of stock)"
+                className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal resize-none"
+              />
+            </div>
+          </>
         )}
-
-        {items.length === 0 ? (
-          <p className="text-xs text-ink-faint">No items on this order yet.</p>
-        ) : (
-          <div className="space-y-2">
-            {items.map((it, i) => (
-              <div key={it.id} className="rounded-lg border border-line p-2.5 bg-paper/60">
-                <div className="text-xs text-ink-soft mb-1.5 font-mono">
-                  {it.item_number || "—"} {it.qty != null && <span className="text-ink-faint">· requested {it.qty}</span>}
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="block">
-                    <span className="eyebrow mb-1 block">Fulfillment</span>
-                    <select
-                      value={it.fulfillment_status ?? ""}
-                      onChange={e => setFulfillmentStatus(i, (e.target.value || null) as ItemFulfillmentStatus | null)}
-                      className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm outline-none focus:border-teal"
-                    >
-                      <option value="">— Not Tracked —</option>
-                      {(Object.keys(ITEM_FULFILLMENT_META) as ItemFulfillmentStatus[]).map(s => (
-                        <option key={s} value={s}>{ITEM_FULFILLMENT_META[s].label}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <Field
-                    label="Qty Placed"
-                    value={it.qty_placed != null ? String(it.qty_placed) : ""}
-                    onChange={v => setQtyPlaced(i, v)}
-                    mono
-                    disabled={it.fulfillment_status !== "placed"}
-                    placeholder="0"
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
+        {optedIn && (
+          <p className="col-span-2 text-xs text-ink-faint">
+            Fulfillment is tracked per item in Items Requested above — this field is just the reference order number.
+          </p>
         )}
-
-        <div className="flex items-center gap-3">
+        <div className="col-span-2 flex items-center gap-3">
           <button
-            onClick={() => submitItemFulfillment(orderId)}
-            disabled={busy}
+            onClick={submit}
+            disabled={busy || (!optedIn && !orderId.trim())}
             className="inline-flex items-center gap-2 rounded-md bg-teal text-white px-4 py-2 text-sm font-medium hover:bg-teal-hover disabled:opacity-60 transition-colors"
           >
             {busy && <Spinner />}
-            {busy ? "Saving…" : "Save Order Placement"}
+            {busy ? "Saving…" : optedIn ? "Save Shopify Order #" : "Mark Order Placed"}
           </button>
           {toast && <span className="text-sm text-verified">{toast}</span>}
           {err && <span className="text-sm text-postal">{err}</span>}

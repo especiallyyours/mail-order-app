@@ -237,13 +237,6 @@ export async function POST(
         .reduce((sum, it) => sum + (it.unit_price ?? 0) * (it.qty ?? 0), 0);
     }
 
-    // shopify_order_number — Order Placement now edits this and item
-    // fulfillment together in one panel/submit; only touched when the
-    // client actually sent it (undefined means "leave alone", not "clear").
-    if (body.payload.shopify_order_number !== undefined) {
-      mailOrderUpdate.shopify_order_number = body.payload.shopify_order_number;
-    }
-
     if (Object.keys(mailOrderUpdate).length > 0) {
       const { error } = await admin.from("mail_orders").update(mailOrderUpdate).eq("id", orderId);
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
