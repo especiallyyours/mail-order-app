@@ -17,7 +17,15 @@ export function money(v: number | null | undefined): string {
 
 export function fmtDate(iso: string | null | undefined): string {
   if (!iso) return "—";
-  return new Date(iso).toLocaleDateString("en-US", {
+  // A bare "YYYY-MM-DD" (a Postgres `date` column, no time component) is
+  // parsed by `new Date(...)` as UTC midnight, then converted back to the
+  // browser's local timezone for display — in any timezone behind UTC that
+  // silently lands on the previous day. Appending a local (no "Z") midnight
+  // time makes it parse as a local calendar day instead, so it always
+  // displays as the date actually stored. Full timestamps (with a "T"
+  // already) are unaffected and parse as before.
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T00:00:00`) : new Date(iso);
+  return d.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -38,7 +46,11 @@ export function timeAgo(iso: string): string {
 
 export function daysUntil(iso: string | null | undefined): number | null {
   if (!iso) return null;
-  const diff = new Date(iso).getTime() - Date.now();
+  // Same bare-date UTC-midnight parsing issue as fmtDate above — used for
+  // refund-expiry countdowns, so getting this off by a day is a real
+  // financial-deadline bug, not just a cosmetic one.
+  const target = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T00:00:00`) : new Date(iso);
+  const diff = target.getTime() - Date.now();
   return Math.ceil(diff / 86400000);
 }
 
