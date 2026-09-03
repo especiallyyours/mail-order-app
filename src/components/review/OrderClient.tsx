@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ScanViewer } from "./ScanViewer";
@@ -966,13 +966,9 @@ export function OrderClient({
         {/* Refund panel — approver owns the full lifecycle; uploader can
             see it and request/adjust the amount, but only the approver can
             actually issue it (see canIssue below and the server-side gate
-            in the "refund" branch of /api/orders/[id]/status). Keyed by
-            refund_amount so it remounts (re-picks-up the fresh pre-filled
-            default) when item-fulfillment auto-computes a new amount — its
-            own internal state otherwise only seeds once at mount, same as
-            every other panel here. */}
+            in the "refund" branch of /api/orders/[id]/status). */}
         {(isApprover || isUploader) && (
-          <RefundPanel key={`refund-${order.refund_amount}`} order={order} mismatch={mismatch} mismatchDiff={mismatchDiff} canIssue={isApprover} />
+          <RefundPanel order={order} mismatch={mismatch} mismatchDiff={mismatchDiff} canIssue={isApprover} />
         )}
 
         {/* Order Placement panel — same "who can act" rule as Order Status:
@@ -1253,6 +1249,18 @@ function RefundPanel({
 }) {
   const router = useRouter();
   const [amount, setAmount]         = useState(order.refund_amount != null ? String(order.refund_amount) : mismatch === "overpayment" ? String(mismatchDiff) : "");
+  // Item-fulfillment flagging can recompute order.refund_amount server-side
+  // while this panel is open (see the item_fulfillment branch in
+  // /api/orders/[id]/status) — resync the pre-filled amount when that
+  // happens, but only until the user actually edits the field themselves.
+  // Scoped to just this one field (not a remount) so it never discards
+  // confirmation/status/issued/reaching if those are already filled in.
+  const amountEditedRef = useRef(false);
+  useEffect(() => {
+    if (amountEditedRef.current) return;
+    setAmount(order.refund_amount != null ? String(order.refund_amount) : mismatch === "overpayment" ? String(mismatchDiff) : "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order.refund_amount]);
   const [confirmation, setConf]     = useState(order.refund_confirmation ?? "");
   const [status, setStatus]         = useState<RefundStatus>(order.refund_status ?? "pending");
   const [issued, setIssued]         = useState(order.date_refund_issued ?? "");
@@ -1292,7 +1300,7 @@ function RefundPanel({
       <div className="grid grid-cols-2 gap-2.5">
         <label className="block">
           <span className="eyebrow block mb-1">Refund Amount</span>
-          <input type="text" value={amount} onChange={e => setAmount(e.target.value)} disabled={lockedForUploader}
+          <input type="text" value={amount} onChange={e => { amountEditedRef.current = true; setAmount(e.target.value); }} disabled={lockedForUploader}
             className="w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm font-mono outline-none focus:border-teal disabled:opacity-60" />
         </label>
         {canIssue ? (
