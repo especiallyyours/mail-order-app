@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { fmtDate } from "@/lib/format";
 import { FileIcon } from "@/components/shell/icons";
 import { CustomerLink } from "@/components/CustomerLink";
@@ -29,17 +28,10 @@ export default async function DocumentsPage() {
     }
   }
 
-  const admin = createAdminClient();
-  const withUrls = await Promise.all(
-    rows.map(async (r) => {
-      let url: string | null = null;
-      if (r.file_path) {
-        const { data } = await admin.storage.from("scans").createSignedUrl(r.file_path, 3600);
-        url = data?.signedUrl ?? null;
-      }
-      return { ...r, url };
-    })
-  );
+  // Served through our own /api/scans route (not a direct supabase.co signed
+  // URL) so the browser never has to reach the Supabase domain directly —
+  // some teammates' networks/security software block it outright.
+  const withUrls = rows.map((r) => ({ ...r, url: r.file_path ? `/api/scans/${r.id}` : null }));
 
   return (
     <div className="w-full max-w-[1800px] mx-auto px-6 py-6">

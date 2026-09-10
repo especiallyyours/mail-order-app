@@ -20,19 +20,13 @@ export function ScanViewer({
   return (
     <div className="relative h-full bg-[#2a2a28]">
       {isPdf ? (
-        <object data={url} type="application/pdf" className="w-full h-full">
-          <div className="grid place-items-center h-full text-white/80 text-sm p-8 text-center">
-            Your browser can&apos;t display the PDF inline.
-            <a
-              href={url}
-              target="_blank"
-              rel="noreferrer"
-              className="underline ml-1"
-            >
-              Open the scan in a new tab
-            </a>
-          </div>
-        </object>
+        // <iframe> instead of <object>/<embed> — some ad-blockers, antivirus
+        // browser extensions, and corporate security policies specifically
+        // block <object>/<embed> as legacy plugin content (their old Flash/Java
+        // attack surface) while leaving iframes and direct links alone. A
+        // teammate hit exactly this: the direct file URL worked, the <object>
+        // embed didn't.
+        <iframe src={url} title="Scanned order form" className="w-full h-full border-0" />
       ) : (
         <div className="h-full overflow-auto p-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
