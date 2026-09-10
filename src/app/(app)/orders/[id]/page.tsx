@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { OrderClient } from "@/components/review/OrderClient";
 import { computeOrderProgress } from "@/lib/orderProgress";
 import type { UserRole } from "@/lib/types";
@@ -41,13 +40,10 @@ export default async function OrderPage({
   // Orders list.
   const progress = computeOrderProgress(order, (items ?? []).length > 0);
 
-  // Signed URL for the scan
-  let scanUrl: string | null = null;
-  if (order.file_path) {
-    const admin = createAdminClient();
-    const { data: signed } = await admin.storage.from("scans").createSignedUrl(order.file_path, 3600);
-    scanUrl = signed?.signedUrl ?? null;
-  }
+  // Served through our own /api/scans route (not a direct supabase.co signed
+  // URL) so the browser never has to reach the Supabase domain directly —
+  // some teammates' networks/security software block it outright.
+  const scanUrl = order.file_path ? `/api/scans/${order.id}` : null;
 
   return (
     <div className="w-full max-w-[1800px] mx-auto px-6 py-5">

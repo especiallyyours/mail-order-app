@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { EncashmentBadge, OrderBadge, RefundBadge } from "@/components/StatusBadge";
 import { money, fmtDate, hasRole } from "@/lib/format";
 import type { EncashmentStatus, OrderStatus, RefundStatus } from "@/lib/types";
@@ -52,13 +51,11 @@ export default async function CustomerDetailPage({
 
   const orderFormNo = new Map(customerOrders.map((o) => [o.id, o.form_no]));
 
+  // Served through our own /api/scans route (not a direct supabase.co signed
+  // URL) so the browser never has to reach the Supabase domain directly —
+  // some teammates' networks/security software block it outright.
   const scans = customerOrders.filter((o) => o.file_path);
-  const admin = createAdminClient();
-  const scanUrls = new Map<string, string>();
-  for (const o of scans) {
-    const { data } = await admin.storage.from("scans").createSignedUrl(o.file_path!, 3600);
-    if (data?.signedUrl) scanUrls.set(o.id, data.signedUrl);
-  }
+  const scanUrls = new Map(scans.map((o) => [o.id, `/api/scans/${o.id}`]));
 
   const refundOrders = customerOrders.filter((o) => o.refund_status);
   const totalOrdered = customerOrders.reduce((s, o) => s + (o.mail_order_amount ?? 0), 0);
