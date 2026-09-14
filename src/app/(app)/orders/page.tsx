@@ -29,8 +29,13 @@ export default async function OrdersPage({
     .select("id, form_no, date_received, customer_name, email, customer_id, phone, address, city, state, zip, payment_method, amount_received, mail_order_amount, credit_card_number, credit_card_cvv, money_order_number, cheque_number, encashment_status, order_status, extraction_status, assignee_id, refund_reaching_on, created_at, form_saved_at", { count: "exact" });
 
   // Default (no explicit sort) is form_no descending — the same order the
-  // "Form No" column header toggle produces.
-  query = query.order("form_no", { ascending: dir === "asc", nullsFirst: false });
+  // "Form No" column header toggle produces. form_no has no uniqueness
+  // constraint, so a secondary sort on id guarantees a deterministic, stable
+  // order even when rows tie on form_no — without it, tied rows have no
+  // guaranteed order and can shuffle between page loads.
+  query = query
+    .order("form_no", { ascending: dir === "asc", nullsFirst: false })
+    .order("id", { ascending: dir === "asc" });
 
   if (q && q.trim()) {
     const term = q.trim();
