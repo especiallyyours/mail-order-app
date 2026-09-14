@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { hasRole } from "@/lib/format";
+import { hasRole, hasItemLevelTracking, computeOrderStatusFromItems } from "@/lib/format";
 import { syncOrderRow } from "@/lib/googleSheets";
-import { isFullyCleared } from "@/lib/paymentInstruments";
-import type { EncashmentStatus, OrderStatus } from "@/lib/types";
+import { isFullyCleared, sumInstrumentAmounts } from "@/lib/paymentInstruments";
+import type { EncashmentStatus, OrderStatus, ItemFulfillmentStatus } from "@/lib/types";
 
 export const runtime = "nodejs";
 
@@ -23,16 +23,23 @@ export async function POST(
   const roles = profile?.role ?? ["uploader"];
 
   const body = await request.json() as {
-    type: "encashment" | "order" | "shopify" | "refund" | "assignee";
+    type: "encashment" | "order" | "shopify" | "refund" | "assignee" | "item_fulfillment";
     payload: Record<string, unknown>;
   };
 
   const admin = createAdminClient();
-  const [{ data: order }, { data: instruments }] = await Promise.all([
+  const [{ data: order }, { data: instruments }, { data: orderItems }] = await Promise.all([
     admin.from("mail_orders").select("*").eq("id", orderId).single(),
     admin.from("payment_instruments").select("*").eq("mail_order_id", orderId),
+    admin.from("order_items").select("*").eq("mail_order_id", orderId),
   ]);
   if (!order) return NextResponse.json({ error: "Order not found." }, { status: 404 });
+
+  // Whether this order has ever used the item-level fulfillment flow — see
+  // hasItemLevelTracking()'s doc comment. Everything below that touches
+  // order_status/refund_amount branches on this so a legacy order (no items
+  // flagged) is structurally guaranteed to be left exactly as-is.
+  const optedIn = hasItemLevelTracking(orderItems ?? []);
 
   let updateData: Record<string, unknown> = {};
   let auditAction = "";
@@ -90,6 +97,16 @@ export async function POST(
     if (!hasRole(roles, "order_manager") && !(cardPaymentReady && hasRole(roles, "uploader"))) {
       return NextResponse.json({ error: "Not authorised to update order status." }, { status: 403 });
     }
+    // Opted-in orders compute their own status from item fulfillment — see
+    // the "item_fulfillment" branch below. Reject any attempt to set it
+    // manually here, even though the UI won't offer this path for an
+    // opted-in order.
+    if (optedIn) {
+      return NextResponse.json(
+        { error: "Order status is computed automatically for orders using item-level tracking." },
+        { status: 422 }
+      );
+    }
     const newOrderStatus = body.payload.order_status as OrderStatus;
     // Gate: cannot move to 'ordered' or 'completed' unless every instrument
     // is deposited/encashed — unless the card is already payable, which
@@ -136,9 +153,135 @@ export async function POST(
       items_ordered: body.payload.items_ordered ?? null,
       shopify_order_value: body.payload.shopify_order_value ?? null,
       order_placement_remarks: body.payload.order_placement_remarks ?? null,
-      order_status: "ordered",
+      // Opted-in orders' status comes from item fulfillment, not this
+      // panel — leave order_status alone here once opted in.
+      ...(optedIn ? {} : { order_status: "ordered" as const }),
     };
     auditAction = "shopify_updated";
+  }
+
+  // --- Item-level fulfillment update (order_manager + admin; also the
+  // uploader themselves for a card-ready order, same exception as
+  // "order"/"shopify") — sets fulfillment_status/qty_placed per line item,
+  // then recomputes order_status and (conditionally) refund_amount as pure
+  // side effects. Gated by the same encashment-clearance check as
+  // order/shopify: items can only start moving once payment is cleared.
+  // Returns early (like "encashment" above) since it writes per-row
+  // order_items updates the generic single mail_orders update at the
+  // bottom of this handler can't express. ---
+  if (body.type === "item_fulfillment") {
+    if (!hasRole(roles, "order_manager") && !(cardPaymentReady && hasRole(roles, "uploader"))) {
+      return NextResponse.json({ error: "Not authorised to update item fulfillment." }, { status: 403 });
+    }
+    if (!cleared) {
+      return NextResponse.json(
+        { error: "Cannot update item fulfillment until payment is deposited or encashed." },
+        { status: 422 }
+      );
+    }
+
+    const updates = (body.payload.items ?? []) as Array<{
+      id: string;
+      fulfillment_status: ItemFulfillmentStatus | null;
+      qty_placed?: number | null;
+    }>;
+
+    const existingById = new Map((orderItems ?? []).map((it) => [it.id, it]));
+    let refundFlagChanged = false;
+    const patched = [...(orderItems ?? [])];
+
+    for (const u of updates) {
+      const existing = existingById.get(u.id);
+      if (!existing) continue; // ignore ids that don't belong to this order
+      const wasRefund = existing.fulfillment_status === "refund";
+      const willBeRefund = u.fulfillment_status === "refund";
+      if (wasRefund !== willBeRefund) refundFlagChanged = true;
+
+      const nextQtyPlaced = u.qty_placed ?? existing.qty_placed;
+      await admin.from("order_items").update({
+        fulfillment_status: u.fulfillment_status,
+        qty_placed: nextQtyPlaced,
+      }).eq("id", u.id).eq("mail_order_id", orderId);
+
+      const idx = patched.findIndex((it) => it.id === u.id);
+      if (idx !== -1) patched[idx] = { ...patched[idx], fulfillment_status: u.fulfillment_status, qty_placed: nextQtyPlaced };
+    }
+
+    const mailOrderUpdate: Record<string, unknown> = {};
+
+    // order_status — only ever computed here, only once this request
+    // itself pushed the order into opted-in territory. Never runs for an
+    // order nobody has touched.
+    if (hasItemLevelTracking(patched)) {
+      mailOrderUpdate.order_status = computeOrderStatusFromItems(patched);
+    }
+
+    // placed_date — set once, the first time ANY item moves out of
+    // untouched/pending into wro_created/placed/refund. Never overwritten
+    // after that (guarded by order.placed_date already being set).
+    if (!order.placed_date) {
+      const anyActioned = updates.some(
+        (u) => u.fulfillment_status === "wro_created" || u.fulfillment_status === "placed" || u.fulfillment_status === "refund"
+      );
+      if (anyActioned) mailOrderUpdate.placed_date = new Date().toISOString().slice(0, 10);
+    }
+
+    // refund_amount — CRITICAL SAFEGUARD: only recomputed when THIS request
+    // actually flipped some item's fulfillment_status to/from 'refund'.
+    // Never a blanket recalculation, so refund_amount values entered
+    // manually before this feature existed (on orders with no flagged
+    // items) are structurally untouched by this code path.
+    //
+    // The amount is the full balance owed back to the customer, not just
+    // the flagged items' value: what they paid minus what the order is
+    // actually worth once refunded items are excluded. This folds any
+    // payment overpayment in automatically instead of it being a second,
+    // disconnected number — mirrors the client-side mismatch calculation in
+    // OrderClient.tsx (see its "mismatch logic" comment), which must stay
+    // in sync with this formula.
+    if (refundFlagChanged) {
+      const refundedItemsValue = patched
+        .filter((it) => it.fulfillment_status === "refund")
+        .reduce((sum, it) => sum + (it.unit_price ?? 0) * (it.qty ?? 0), 0);
+      // Only cheque/money-order payments are tracked against a total this
+      // way (a credit card is charged the order amount directly, no
+      // separate mismatch concept) — for those, this is just the refunded
+      // items' value.
+      const paymentAmount =
+        order.payment_method === "cheque" || order.payment_method === "money_order"
+          ? sumInstrumentAmounts(instruments ?? [])
+          : null;
+      const overpaymentComponent = paymentAmount != null ? paymentAmount - (order.mail_order_amount ?? 0) : 0;
+      // Floored at 0 — a negative result means the customer still owes
+      // money even after the refunded items are credited back, which is
+      // what the underpayment banner communicates, not this field.
+      mailOrderUpdate.refund_amount = Math.max(0, overpaymentComponent + refundedItemsValue);
+    }
+
+    if (Object.keys(mailOrderUpdate).length > 0) {
+      const { error } = await admin.from("mail_orders").update(mailOrderUpdate).eq("id", orderId);
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    await admin.from("audit_log").insert({
+      mail_order_id: orderId,
+      user_id: user.id,
+      action: "item_fulfillment_updated",
+      new_value: JSON.stringify(updates),
+    });
+
+    await syncOrderRow(orderId).catch((err) => console.error("Sheets sync failed:", err));
+
+    // Client state (OrderClient's `order`/`items`) is seeded once from
+    // server props at mount and never resynced by router.refresh() alone
+    // (same reason retry-extraction returns fresh rows directly) — send
+    // back the updated order + items so the UI (Refund panel's pre-filled
+    // amount, the computed status badge) reflects this write immediately.
+    const [{ data: freshOrder }, { data: freshItems }] = await Promise.all([
+      admin.from("mail_orders").select("*").eq("id", orderId).single(),
+      admin.from("order_items").select("*").eq("mail_order_id", orderId).order("position"),
+    ]);
+    return NextResponse.json({ ok: true, order: freshOrder, orderItems: freshItems ?? [] });
   }
 
   // --- Assignee update (any signed-in teammate — not role-gated; this is

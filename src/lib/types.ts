@@ -36,6 +36,13 @@ export type RefundStatus =
   | "expired"
   | "returned_to_company";
 
+// Per-item fulfillment tracking. An order "opts in" to the computed
+// pending/completed status flow the moment any of its order_items rows has
+// a non-null value here — see hasItemLevelTracking() in format.ts. Legacy
+// order_items rows (created before this existed) stay null forever; nothing
+// backfills them.
+export type ItemFulfillmentStatus = "pending" | "wro_created" | "placed" | "refund";
+
 export type EntryMode = "manual" | "imported";
 
 export type ExtractionStatus = "pending" | "done" | "failed";
@@ -118,6 +125,7 @@ export interface MailOrderRow {
   date_refund_issued: string | null;
   refund_reaching_on: string | null;
   form_saved_at: string | null;
+  placed_date: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -133,6 +141,8 @@ export interface OrderItemRow {
   qty: number | null;
   unit_price: number | null;
   line_total: number | null;
+  fulfillment_status: ItemFulfillmentStatus | null;
+  qty_placed: number | null;
 }
 
 export type InstrumentType = "money_order" | "cheque";

@@ -4,18 +4,25 @@ import { ImportButton } from "@/components/ImportButton";
 import { OrdersTable } from "@/components/OrdersTable";
 import { FilterBar } from "@/components/FilterBar";
 import { Pagination } from "@/components/Pagination";
-import { ORDER_META, ENCASHMENT_META, PAGE_SIZE, hasRole } from "@/lib/format";
+import { ORDER_META, ENCASHMENT_META, ITEM_FULFILLMENT_META, PAGE_SIZE, hasRole } from "@/lib/format";
 import { computeOrderProgress } from "@/lib/orderProgress";
-import type { OrderStatus, EncashmentStatus } from "@/lib/types";
+import type { OrderStatus, EncashmentStatus, ItemFulfillmentStatus } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function OrdersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string; encashment?: string; payment?: string; assignee?: string; page?: string; sort?: string; dir?: string }>;
+  searchParams: Promise<{
+    q?: string; status?: string; encashment?: string; payment?: string; assignee?: string;
+    fulfillment?: string; placed_from?: string; placed_to?: string;
+    page?: string; sort?: string; dir?: string;
+  }>;
 }) {
-  const { q, status, encashment, payment, assignee, page: pageParam, sort, dir } = await searchParams;
+  const {
+    q, status, encashment, payment, assignee, fulfillment, placed_from, placed_to,
+    page: pageParam, sort, dir,
+  } = await searchParams;
   const page = Math.max(1, Number(pageParam) || 1);
 
   const supabase = await createClient();
@@ -26,7 +33,7 @@ export default async function OrdersPage({
   // below and are stripped back out before rows reach the client component.
   let query = supabase
     .from("mail_orders_view")
-    .select("id, form_no, date_received, customer_name, email, customer_id, phone, address, city, state, zip, payment_method, amount_received, mail_order_amount, credit_card_number, credit_card_cvv, money_order_number, cheque_number, encashment_status, order_status, extraction_status, assignee_id, refund_reaching_on, created_at, form_saved_at", { count: "exact" });
+    .select("id, form_no, date_received, customer_name, email, customer_id, phone, address, city, state, zip, payment_method, amount_received, mail_order_amount, credit_card_number, credit_card_cvv, money_order_number, cheque_number, encashment_status, order_status, extraction_status, assignee_id, refund_reaching_on, created_at, form_saved_at, placed_date", { count: "exact" });
 
   // Default (no explicit sort) is form_no descending — the same order the
   // "Form No" column header toggle produces.
@@ -42,6 +49,23 @@ export default async function OrdersPage({
   if (encashment) query = query.eq("encashment_status", encashment);
   if (payment) query = query.eq("payment_method", payment);
   if (assignee) query = query.eq("assignee_id", assignee === "me" ? user!.id : assignee);
+  if (placed_from) query = query.gte("placed_date", placed_from);
+  if (placed_to) query = query.lte("placed_date", placed_to);
+
+  // Item-level fulfillment filter — two-step, since it's a property of
+  // order_items, not mail_orders_view itself: find which orders have at
+  // least one item at that status, then filter down to those ids. Guard the
+  // empty-match case explicitly — an unfiltered `.in("id", [])` would match
+  // nothing as intended in PostgREST, but a sentinel makes that intent
+  // explicit rather than relying on that behavior.
+  if (fulfillment) {
+    const { data: matches } = await supabase
+      .from("order_items")
+      .select("mail_order_id")
+      .eq("fulfillment_status", fulfillment);
+    const ids = [...new Set((matches ?? []).map(m => m.mail_order_id))];
+    query = query.in("id", ids.length > 0 ? ids : ["00000000-0000-0000-0000-000000000000"]);
+  }
 
   query = query.range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
 
@@ -101,6 +125,7 @@ export default async function OrdersPage({
     extraction_status: o.extraction_status,
     assignee_id: o.assignee_id,
     refund_reaching_on: o.refund_reaching_on,
+    placed_date: o.placed_date,
     progress: computeOrderProgress(o, hasItemsSet.has(o.id)),
     isDuplicateFormNo: !!o.form_no && duplicateFormNos.has(o.form_no),
   }));
@@ -134,7 +159,7 @@ export default async function OrdersPage({
       </div>
 
       <FilterBar
-        params={{ q, status, encashment, payment, assignee, sort, dir }}
+        params={{ q, status, encashment, payment, assignee, fulfillment, placed_from, placed_to, sort, dir }}
         searchPlaceholder="Search form no, customer, phone, email…"
         filters={[
           { key: "status", label: "Order Status", options: (Object.keys(ORDER_META) as OrderStatus[]).map(k => ({ value: k, label: ORDER_META[k].label })) },
@@ -159,22 +184,28 @@ export default async function OrdersPage({
               .filter(t => t.id !== user!.id)
               .map(t => ({ value: t.id, label: t.full_name || t.email || "Someone" })),
           ] },
+          {
+            key: "fulfillment", label: "Item Fulfillment",
+            options: (Object.keys(ITEM_FULFILLMENT_META) as ItemFulfillmentStatus[])
+              .map(k => ({ value: k, label: ITEM_FULFILLMENT_META[k].label })),
+          },
         ]}
+        dateFilters={[{ key: "placed", label: "Placed" }]}
       />
 
       {rows.length === 0 ? (
         <div className="rounded-xl border border-dashed border-line-strong bg-surface p-12 text-center">
           <p className="font-[family-name:var(--font-display)] text-lg font-semibold">
-            {q || status || encashment || payment || assignee ? "No matching orders" : "No orders yet"}
+            {q || status || encashment || payment || assignee || fulfillment || placed_from || placed_to ? "No matching orders" : "No orders yet"}
           </p>
           <p className="text-sm text-ink-soft mt-1">
-            {q || status || encashment || payment || assignee ? "Try different filters." : "Upload a scan or import an Excel file to get started."}
+            {q || status || encashment || payment || assignee || fulfillment || placed_from || placed_to ? "Try different filters." : "Upload a scan or import an Excel file to get started."}
           </p>
         </div>
       ) : (
         <>
           <OrdersTable rows={rows} canDelete={canUpload} teammates={teammates ?? []} />
-          <Pagination page={page} pageSize={PAGE_SIZE} total={total} params={{ q, status, encashment, payment, assignee, sort, dir }} />
+          <Pagination page={page} pageSize={PAGE_SIZE} total={total} params={{ q, status, encashment, payment, assignee, fulfillment, placed_from, placed_to, sort, dir }} />
         </>
       )}
     </div>

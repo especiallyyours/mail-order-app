@@ -5,6 +5,7 @@ import type {
   RefundStatus,
   ExtractionStatus,
   UserRole,
+  ItemFulfillmentStatus,
 } from "./types";
 
 export const PAGE_SIZE = 50;
@@ -16,7 +17,15 @@ export function money(v: number | null | undefined): string {
 
 export function fmtDate(iso: string | null | undefined): string {
   if (!iso) return "—";
-  return new Date(iso).toLocaleDateString("en-US", {
+  // A bare "YYYY-MM-DD" (a Postgres `date` column, no time component) is
+  // parsed by `new Date(...)` as UTC midnight, then converted back to the
+  // browser's local timezone for display — in any timezone behind UTC that
+  // silently lands on the previous day. Appending a local (no "Z") midnight
+  // time makes it parse as a local calendar day instead, so it always
+  // displays as the date actually stored. Full timestamps (with a "T"
+  // already) are unaffected and parse as before.
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T00:00:00`) : new Date(iso);
+  return d.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -37,7 +46,11 @@ export function timeAgo(iso: string): string {
 
 export function daysUntil(iso: string | null | undefined): number | null {
   if (!iso) return null;
-  const diff = new Date(iso).getTime() - Date.now();
+  // Same bare-date UTC-midnight parsing issue as fmtDate above — used for
+  // refund-expiry countdowns, so getting this off by a day is a real
+  // financial-deadline bug, not just a cosmetic one.
+  const target = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T00:00:00`) : new Date(iso);
+  const diff = target.getTime() - Date.now();
   return Math.ceil(diff / 86400000);
 }
 
@@ -63,6 +76,35 @@ export const ORDER_META: Record<OrderStatus, { label: string; className: string 
   on_hold:   { label: "On Hold",      className: "bg-line text-ink-soft" },
   cancelled: { label: "Cancelled",    className: "bg-line text-ink-soft" },
 };
+
+export const ITEM_FULFILLMENT_META: Record<ItemFulfillmentStatus, { label: string; className: string }> = {
+  pending:     { label: "Pending",     className: "bg-marigold-tint text-marigold" },
+  wro_created: { label: "Pre Order",   className: "bg-blue-50 text-blue-700" },
+  placed:      { label: "Placed",      className: "bg-verified-tint text-verified" },
+  refund:      { label: "Refund",      className: "bg-postal-tint text-postal" },
+};
+
+// Gate used everywhere old-vs-new order UI/logic branches. An order has
+// opted into item-level tracking the moment ANY of its order_items rows has
+// a non-null fulfillment_status — never true for an order nobody has
+// touched with the new flow, so legacy orders are guaranteed to keep
+// working through the old manual status dropdown / free-text placement
+// fields untouched.
+export function hasItemLevelTracking(items: { fulfillment_status: ItemFulfillmentStatus | null }[]): boolean {
+  return items.some((it) => it.fulfillment_status != null);
+}
+
+// Only ever meaningful for an opted-in order (see hasItemLevelTracking).
+// pending unless every item has resolved to placed/refund — collapses the
+// old 3-way pending/ordered/completed to a 2-way pending/completed flow,
+// since item-level filters already give finer-grained visibility than a
+// hidden "in progress" order-level state ever did.
+export function computeOrderStatusFromItems(items: { fulfillment_status: ItemFulfillmentStatus | null }[]): OrderStatus {
+  const allResolved =
+    items.length > 0 &&
+    items.every((it) => it.fulfillment_status === "placed" || it.fulfillment_status === "refund");
+  return allResolved ? "completed" : "pending";
+}
 
 export const CX_STATUS_META: Record<CxStatus, { label: string }> = {
   contacted_awaiting_response:   { label: "Contacted — Awaiting Response" },
